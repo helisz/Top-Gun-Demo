@@ -25,17 +25,19 @@ An *Ace Combat*-inspired arcade 3D air combat web game built with **React 19, Ty
 | `C` / `Ctrl` | Airbrake (hold with turn for **High-G Turn**) |
 | `Space` / Left Click | Machine gun |
 | `F` / `M` / Right Click | Fire homing missile |
+| `G` / `B` | Fire Special Weapon (`QAAM` / `AGM`) |
 | `X` / `R` | Deploy countermeasure flares |
 | `V` | Toggle camera view (Chase / HUD View) |
 | `T` / `Tab` | Cycle primary target |
-| `P` / `Esc` | Pause menu (Invert Y-Axis, Sensitivity, Graphics, Fullscreen, Audio) |
-| Gamepad / Touch | Auto-detected (Left stick steer, triggers throttle, face/shoulder buttons fire/flare) |
+| `P` / `Esc` | Pause menu (Invert Y-Axis, Sensitivity, Camera, Lighting, Graphics, Fullscreen, Audio) |
+| Gamepad / Touch | Auto-detected (Left stick steer, triggers throttle, face/shoulder buttons fire/SPW/flare) |
 
 ## Tech Stack
 
 - React 19, TypeScript, Vite 7
 - Three.js (WebGL) + `postprocessing` + `n8ao`
-- Web Audio API
+- Custom GLSL ocean wave & sky dome shaders
+- Web Audio API (turbine, airspeed wind rush, weapons, radio chirp, stings)
 - `nipplejs` mobile touch joystick
 - GLTF/GLB loader (`GLTFLoader`)
 - Vitest unit testing
@@ -58,7 +60,7 @@ npm run build     # Type check + production Vite build
 ## Roadmap
 
 - **Phase 0**: Project scaffolding, fixed-timestep loop, unified input layer, CI build/test ✅
-- **Phase 1 (MVP)**: Playable 3v1 dogfight, procedural jets, VFX, audio, HUD, touch/gamepad support ✅
+- **Phase 1 (MVP)**: Playable dogfight, procedural jets, VFX, audio, HUD, touch/gamepad support ✅
 - **Phase 2**: Invert Y-Axis option, High-G turns, flares, first-person HUD/cockpit camera, closing-rate PN missile guidance & Pause settings ✅
-- **Phase 3**: Enhanced volumetric clouds, ocean shader, day/sunset/night lighting, custom GLB aircraft packs & full audio mixer
-- **Phase 4**: Mission system (dogfight, ground strike, escort, boss duel), hangar loadout, S/A/B/C ranking & save data
+- **Phase 3**: Animated GLSL ocean shader, Day/Sunset/Night lighting presets, enhanced Web Audio mixer (wind rush, radio chirp, victory sting) & GLB pipeline ✅
+- **Phase 4**: Multi-mission system (`OP 01` Dogfight, `OP 02` Naval Strike, `OP 03` Night Boss), Special Weapons (`QAAM` / `AGM`), S/A/B/C ranking & `localStorage` save data ✅

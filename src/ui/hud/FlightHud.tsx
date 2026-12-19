@@ -1,6 +1,7 @@
 import React from 'react';
-import type { EngineUiPayload } from '../../engine/GameEngine';
 import { forwardFromQuat, rightFromQuat } from '../../core/math';
+import { SPW_SPECS } from '../../core/types';
+import type { EngineUiPayload } from '../../engine/GameEngine';
 
 interface FlightHudProps {
   ui: EngineUiPayload;
@@ -30,7 +31,9 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
               ? 'target-box locked'
               : m.isPrimary
                 ? 'target-box primary'
-                : 'target-box';
+                : m.isSurface
+                  ? 'target-box surface'
+                  : 'target-box';
             return (
               <div
                 key={m.id}
@@ -39,7 +42,7 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
               >
                 <div className="target-rect" />
                 <div className="target-label">
-                  <span>{m.isAce ? '★ ' : ''}{m.callsign}</span>
+                  <span>{m.isAce ? '★ ' : m.isSurface ? '■ ' : ''}{m.callsign}</span>
                   <span>{m.distance}m</span>
                 </div>
                 {m.lockProgress > 0 && !m.isLocked && (
@@ -103,11 +106,11 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
 
       {/* Heading Bar */}
       <div className="hud-heading">
+        <span>{snapshot.missionCode}</span>
+        <span className="sep">|</span>
         <span>HDG {String(player.headingDeg).padStart(3, '0')}°</span>
         <span className="sep">|</span>
-        <span>{player.callsign}</span>
-        <span className="sep">|</span>
-        <span>TGT {snapshot.kills}/{snapshot.totalEnemies}</span>
+        <span>TGT {snapshot.kills}/{snapshot.totalTargets}</span>
       </div>
 
       {/* Top Left Mission Telemetry */}
@@ -121,8 +124,8 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
           <strong>{formatTime(snapshot.timeElapsed)}</strong>
         </div>
         <div className="stat-row dim">
-          <span>{snapshot.controlMode === 'novice' ? 'NOVICE' : 'EXPERT 6DOF'}</span>
-          <span>{ui.cameraMode === 'cockpit' ? 'HUD VIEW' : 'CHASE'}</span>
+          <span>{snapshot.controlMode === 'novice' ? 'NOVICE' : 'EXPERT'}</span>
+          <span>{ui.cameraMode === 'cockpit' ? 'HUD' : 'CHASE'}</span>
           <span>{fps} FPS</span>
         </div>
       </div>
@@ -165,12 +168,12 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
           const relRight = dx * right.x + dz * right.z;
           const relFwd = dx * fwd.x + dz * fwd.z;
           const range = 2600;
-          const px = Math.max(-44, Math.min(44, (relRight / range) * 44));
-          const py = Math.max(-44, Math.min(44, (-relFwd / range) * 44));
+          const px = Math.max(-40, Math.min(40, (relRight / range) * 40));
+          const py = Math.max(-40, Math.min(40, (-relFwd / range) * 40));
           return (
             <div
               key={t.id}
-              className={`radar-blip ${t.isPrimary ? 'primary' : ''} ${t.isAce ? 'ace' : ''}`}
+              className={`radar-blip ${t.isPrimary ? 'primary' : ''} ${t.isAce ? 'ace' : ''} ${t.isSurface ? 'surface' : ''}`}
               style={{
                 left: `calc(50% + ${px}px)`,
                 top: `calc(50% + ${py}px)`,
@@ -191,7 +194,7 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
       {/* Bottom Right Weapons & Hull */}
       <div className="hud-bottom-right">
         <div className="weapon-row">
-          <span className="label">MSL</span>
+          <span className="label">MSL [F]</span>
           <span className={`value ${player.missileReady ? 'ready' : ''}`}>
             {player.missiles}/{player.maxMissiles}
           </span>
@@ -199,7 +202,16 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
         <div className="bar">
           <div className="bar-fill msl" style={{ width: `${Math.round(player.missileReloadPct * 100)}%` }} />
         </div>
-        <div className="weapon-row" style={{ marginTop: 8 }}>
+        <div className="weapon-row" style={{ marginTop: 6 }}>
+          <span className="label">{SPW_SPECS[player.spwType].name} [G]</span>
+          <span className={`value ${player.spwReady ? 'ready' : ''}`}>
+            {player.spwAmmo}/{player.maxSpwAmmo}
+          </span>
+        </div>
+        <div className="bar">
+          <div className="bar-fill spw" style={{ width: `${Math.round(player.spwCooldownPct * 100)}%` }} />
+        </div>
+        <div className="weapon-row" style={{ marginTop: 6 }}>
           <span className="label">FLR [X]</span>
           <span className={`value ${player.flareReady ? 'ready' : ''}`}>
             {player.flares}/{player.maxFlares}
@@ -208,7 +220,7 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
         <div className="bar">
           <div className="bar-fill flr" style={{ width: `${Math.round(player.flareCooldownPct * 100)}%` }} />
         </div>
-        <div className="weapon-row" style={{ marginTop: 8 }}>
+        <div className="weapon-row" style={{ marginTop: 6 }}>
           <span className="label">HULL</span>
           <span className="value">{player.hp}%</span>
         </div>

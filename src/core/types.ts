@@ -6,7 +6,27 @@ export type GamePhase = 'menu' | 'playing' | 'paused' | 'victory' | 'defeat';
 
 export type CameraMode = 'chase' | 'cockpit';
 
+export type TimeOfDay = 'day' | 'sunset' | 'night';
+
+export type SpwType = 'qaam' | 'agm';
+
+export type MissionType = 'dogfight' | 'strike' | 'boss';
+
 export type AiState = 'pursue' | 'evade' | 'pullup' | 'circle';
+
+export interface MissionDef {
+  id: string;
+  code: string;
+  title: string;
+  type: MissionType;
+  timeOfDay: TimeOfDay;
+  briefing: string;
+  enemyCount: number;
+  hasAce: boolean;
+  surfaceTargets: number;
+  parTimeSec: number;
+  sRankScore: number;
+}
 
 export interface Vec3 {
   x: number;
@@ -28,6 +48,7 @@ export interface ControlFrame {
   throttle: number; // -1 (airbrake) .. 0 (cruise) .. +1 (afterburner)
   fireGun: boolean;
   fireMissile: boolean;
+  fireSpw: boolean;
   switchTarget: boolean;
   deployFlare: boolean;
   source: 'keyboard' | 'mouse' | 'touch' | 'gamepad' | 'hybrid';
@@ -74,6 +95,10 @@ export interface AircraftEntity {
   maxMissiles: number;
   missileCooldown: number;
   missileReloadTimer: number;
+  spwAmmo: number;
+  maxSpwAmmo: number;
+  spwCooldown: number;
+  spwType: SpwType;
   gunCooldown: number;
   lockTargetId: string | null;
   lockProgress: number; // 0..1
@@ -88,6 +113,16 @@ export interface AircraftEntity {
   flareCooldown: number;
   rollInputSmooth: number;
   pitchInputSmooth: number;
+}
+
+export interface SurfaceTargetEntity {
+  id: string;
+  faction: FactionId;
+  callsign: string;
+  position: Vec3;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
 }
 
 export interface BulletEntity {
@@ -111,14 +146,16 @@ export interface MissileEntity {
   life: number;
   turnRate: number;
   damage: number;
+  isSpw?: boolean;
+  spwType?: SpwType;
 }
 
 export type SimEvent =
   | { type: 'gun_fire'; ownerId: string; position: Vec3 }
-  | { type: 'missile_launch'; ownerId: string; targetId: string | null; position: Vec3 }
+  | { type: 'missile_launch'; ownerId: string; targetId: string | null; position: Vec3; isSpw?: boolean }
   | { type: 'flare'; ownerId: string; position: Vec3 }
   | { type: 'hit'; targetId: string; position: Vec3; isMissile: boolean }
-  | { type: 'explosion'; targetId: string; position: Vec3; isPlayer: boolean; isAce: boolean }
+  | { type: 'explosion'; targetId: string; position: Vec3; isPlayer: boolean; isAce: boolean; isSurface?: boolean }
   | { type: 'lock_acquired'; targetId: string }
   | { type: 'radio'; speaker: string; text: string; faction: FactionId | 'awacs' };
 
@@ -126,6 +163,7 @@ export interface HudTargetInfo {
   id: string;
   callsign: string;
   isAce: boolean;
+  isSurface: boolean;
   hp: number;
   maxHp: number;
   distance: number;
@@ -138,11 +176,16 @@ export interface HudTargetInfo {
 
 export interface HudSnapshot {
   phase: GamePhase;
+  missionId: string;
+  missionCode: string;
+  missionTitle: string;
+  missionType: MissionType;
+  timeOfDay: TimeOfDay;
   faction: FactionId;
   controlMode: ControlMode;
   timeElapsed: number;
   kills: number;
-  totalEnemies: number;
+  totalTargets: number;
   score: number;
   player: {
     callsign: string;
@@ -157,6 +200,11 @@ export interface HudSnapshot {
     maxMissiles: number;
     missileReady: boolean;
     missileReloadPct: number;
+    spwType: SpwType;
+    spwAmmo: number;
+    maxSpwAmmo: number;
+    spwReady: boolean;
+    spwCooldownPct: number;
     flares: number;
     maxFlares: number;
     flareReady: boolean;
@@ -180,14 +228,40 @@ export interface HudSnapshot {
   inputSource: ControlFrame['source'];
 }
 
+export const SPW_SPECS: Record<
+  SpwType,
+  { name: string; label: string; maxAmmo: number; cooldownSec: number; speed: number; turnRate: number; damage: number; desc: string }
+> = {
+  qaam: {
+    name: 'QAAM',
+    label: 'Quick-Maneuver AAM',
+    maxAmmo: 4,
+    cooldownSec: 4.5,
+    speed: 475,
+    turnRate: 3.65,
+    damage: 95,
+    desc: 'High-G seeker for tight dogfights',
+  },
+  agm: {
+    name: 'AGM',
+    label: 'Anti-Ship / Ground',
+    maxAmmo: 6,
+    cooldownSec: 3.2,
+    speed: 390,
+    turnRate: 2.2,
+    damage: 140,
+    desc: 'Heavy warhead for naval & surface targets',
+  },
+};
+
 export const WORLD_CONFIG = {
   oceanLevel: 0,
   minAltitude: 18,
   maxAltitude: 2800,
   theaterRadius: 4200,
-  missileLockRange: 1950,
-  missileLockConeCos: Math.cos((24 * Math.PI) / 180),
-  missileLockTime: 0.9,
+  missileLockRange: 2100,
+  missileLockConeCos: Math.cos((25 * Math.PI) / 180),
+  missileLockTime: 0.85,
   missileSpeed: 430,
   missileLife: 7.5,
   missileTurnRate: 2.35,

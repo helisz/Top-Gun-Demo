@@ -3,6 +3,8 @@ export class AudioEngine {
   private masterGain: GainNode | null = null;
   private engineOsc: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
   private muted = false;
   private warningTimer = 0;
 
@@ -18,10 +20,10 @@ export class AudioEngine {
 
     const ctx = new AudioCtx();
     const master = ctx.createGain();
-    master.gain.value = this.muted ? 0 : 0.35;
+    master.gain.value = this.muted ? 0 : 0.36;
     master.connect(ctx.destination);
 
-    // Subtle continuous turbine hum
+    // Continuous turbine hum
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const eGain = ctx.createGain();
@@ -36,16 +38,41 @@ export class AudioEngine {
     eGain.connect(master);
     osc.start();
 
+    // Continuous airspeed wind rush loop
+    const windBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const wData = windBuf.getChannelData(0);
+    for (let i = 0; i < wData.length; i++) {
+      wData[i] = Math.random() * 2 - 1;
+    }
+    const windSrc = ctx.createBufferSource();
+    windSrc.buffer = windBuf;
+    windSrc.loop = true;
+
+    const wFilter = ctx.createBiquadFilter();
+    wFilter.type = 'bandpass';
+    wFilter.frequency.value = 420;
+    wFilter.Q.value = 0.7;
+
+    const wGain = ctx.createGain();
+    wGain.gain.value = 0.0;
+
+    windSrc.connect(wFilter);
+    wFilter.connect(wGain);
+    wGain.connect(master);
+    windSrc.start();
+
     this.ctx = ctx;
     this.masterGain = master;
     this.engineOsc = osc;
     this.engineGain = eGain;
+    this.windFilter = wFilter;
+    this.windGain = wGain;
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.35, this.ctx.currentTime, 0.05);
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.36, this.ctx.currentTime, 0.05);
     }
   }
 
@@ -63,9 +90,14 @@ export class AudioEngine {
     if (!this.ctx || !this.engineOsc || !this.engineGain) return;
     const now = this.ctx.currentTime;
     const targetFreq = 68 + speedNorm * 110 + (afterburner ? 45 : 0);
-    const targetGain = active ? 0.08 + speedNorm * 0.06 + (afterburner ? 0.07 : 0) : 0;
+    const targetGain = active ? 0.075 + speedNorm * 0.055 + (afterburner ? 0.065 : 0) : 0;
     this.engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.08);
     this.engineGain.gain.setTargetAtTime(targetGain, now, 0.1);
+
+    if (this.windFilter && this.windGain) {
+      this.windFilter.frequency.setTargetAtTime(300 + speedNorm * 950 + (afterburner ? 350 : 0), now, 0.12);
+      this.windGain.gain.setTargetAtTime(active ? 0.02 + speedNorm * 0.055 : 0, now, 0.12);
+    }
 
     if (active && incomingMissile) {
       this.warningTimer -= dt;
@@ -82,10 +114,11 @@ export class AudioEngine {
     this.playTone(190 + Math.random() * 40, 0.045, 'sawtooth', 0.09, 75);
   }
 
-  playMissileLaunch(): void {
+  playMissileLaunch(isSpw = false): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
-    const bufferSize = this.ctx.sampleRate * 0.38;
+    const dur = isSpw ? 0.46 : 0.38;
+    const bufferSize = Math.floor(this.ctx.sampleRate * dur);
     const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
@@ -96,12 +129,12 @@ export class AudioEngine {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1400, now);
-    filter.frequency.exponentialRampToValueAtTime(280, now + 0.36);
+    filter.frequency.setValueAtTime(isSpw ? 1750 : 1400, now);
+    filter.frequency.exponentialRampToValueAtTime(240, now + dur);
 
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.32, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    gain.gain.setValueAtTime(isSpw ? 0.38 : 0.32, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     noise.connect(filter);
     filter.connect(gain);
@@ -113,6 +146,10 @@ export class AudioEngine {
     this.playTone(760, 0.08, 'triangle', 0.22, 180);
     setTimeout(() => this.playTone(620, 0.08, 'triangle', 0.18, 140), 75);
     setTimeout(() => this.playTone(540, 0.07, 'triangle', 0.14, 120), 150);
+  }
+
+  playRadioChirp(): void {
+    this.playTone(1480, 0.04, 'sine', 0.06, 1760);
   }
 
   playLockAcquired(): void {
@@ -127,7 +164,7 @@ export class AudioEngine {
   playExplosion(): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
-    const bufferSize = this.ctx.sampleRate * 0.65;
+    const bufferSize = Math.floor(this.ctx.sampleRate * 0.65);
     const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
@@ -149,6 +186,12 @@ export class AudioEngine {
     filter.connect(gain);
     gain.connect(this.masterGain);
     noise.start(now);
+  }
+
+  playVictorySting(): void {
+    this.playTone(523.25, 0.16, 'triangle', 0.16);
+    setTimeout(() => this.playTone(659.25, 0.16, 'triangle', 0.16), 140);
+    setTimeout(() => this.playTone(783.99, 0.32, 'triangle', 0.18), 280);
   }
 
   private playTone(

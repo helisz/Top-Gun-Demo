@@ -3,27 +3,29 @@ import { AIRCRAFT_SPECS } from '../core/aircraft';
 import { InputManager, type TouchInputState } from '../core/input/InputManager';
 import { FixedTimestepLoop } from '../core/loop';
 import { GameSimulation } from '../core/simulation';
-import type { CameraMode, ControlMode, FactionId, HudSnapshot } from '../core/types';
+import type { CameraMode, ControlMode, FactionId, HudSnapshot, SpwType, TimeOfDay } from '../core/types';
 import { AudioEngine } from './audio/AudioEngine';
 import { createProceduralJet, type JetVisual } from './models/proceduralJet';
+import { createProceduralShip } from './models/proceduralShip';
 import { PostFxPipeline, type QualityTier } from './postfx/PostFxPipeline';
-import { createPacificEnvironment } from './scene/environment';
+import { createPacificEnvironment, type EnvironmentObjects } from './scene/environment';
 import { VfxPool } from './vfx/VfxPool';
 
 export interface ProjectedTargetMarker {
   id: string;
   callsign: string;
   isAce: boolean;
+  isSurface: boolean;
   isPrimary: boolean;
   isLocked: boolean;
   lockProgress: number;
   distance: number;
   hpPct: number;
-  x: number; // viewport px
-  y: number; // viewport px
+  x: number;
+  y: number;
   inFront: boolean;
   onScreen: boolean;
-  angleRad: number; // direction from screen center when offscreen
+  angleRad: number;
 }
 
 export interface EngineUiPayload {
@@ -44,11 +46,13 @@ export class GameEngine {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private env: EnvironmentObjects;
   private postFx: PostFxPipeline;
   private vfx: VfxPool;
   private loop = new FixedTimestepLoop(60, 0.05);
 
   private jetVisuals = new Map<string, JetVisual>();
+  private shipVisuals = new Map<string, THREE.Group>();
   private bulletMeshes = new Map<number, THREE.Mesh>();
   private missileMeshes = new Map<number, THREE.Mesh>();
 
@@ -58,11 +62,19 @@ export class GameEngine {
 
   private missileGeo = new THREE.CylinderGeometry(0.28, 0.34, 4.4, 8);
   private missileMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.4, roughness: 0.3 });
+  private spwMissileMat = new THREE.MeshStandardMaterial({
+    color: 0xfbbf24,
+    emissive: 0x92400e,
+    emissiveIntensity: 0.45,
+    metalness: 0.5,
+    roughness: 0.25,
+  });
 
   private camPos = new THREE.Vector3(0, 540, 1020);
   private camLook = new THREE.Vector3(0, 520, 940);
   private cameraMode: CameraMode = 'chase';
   private shakeIntensity = 0;
+  private lastPhase = 'menu';
 
   private rafId = 0;
   private lastTime = 0;
@@ -99,7 +111,7 @@ export class GameEngine {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(64, width / height, 1.5, 16000);
 
-    createPacificEnvironment(this.scene);
+    this.env = createPacificEnvironment(this.scene, this.sim.timeOfDay);
     this.vfx = new VfxPool(this.scene);
 
     const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -107,7 +119,7 @@ export class GameEngine {
     this.postFx = new PostFxPipeline(this.renderer, this.scene, this.camera, defaultQuality);
 
     this.input.attach(this.renderer.domElement);
-    this.rebuildAircraftVisuals();
+    this.rebuildWorldVisuals();
 
     this.boundResize = () => this.handleResize();
     window.addEventListener('resize', this.boundResize);
@@ -116,14 +128,21 @@ export class GameEngine {
     this.tick(this.lastTime);
   }
 
-  startGame(faction: FactionId, controlMode: ControlMode): void {
+  startGame(
+    faction: FactionId,
+    controlMode: ControlMode,
+    missionId: string = this.sim.mission.id,
+    spwType: SpwType = this.sim.spwType
+  ): void {
     this.audio.unlock();
     this.input.reset();
     this.sim.controlMode = controlMode;
-    this.sim.setupMission(faction, 'playing');
+    this.sim.setupMission(faction, 'playing', missionId, spwType);
+    this.env.applyTimeOfDay(this.sim.timeOfDay);
     this.clearProjectiles();
-    this.rebuildAircraftVisuals();
+    this.rebuildWorldVisuals();
     this.shakeIntensity = 0;
+    this.lastPhase = 'playing';
 
     const player = this.sim.getPlayer();
     this.camPos.set(player.position.x, player.position.y + 12, player.position.z + 36);
@@ -134,9 +153,11 @@ export class GameEngine {
 
   returnToMenu(): void {
     this.input.reset();
-    this.sim.setupMission(this.sim.faction, 'menu');
+    this.sim.setupMission(this.sim.faction, 'menu', this.sim.mission.id, this.sim.spwType);
+    this.env.applyTimeOfDay(this.sim.timeOfDay);
     this.clearProjectiles();
-    this.rebuildAircraftVisuals();
+    this.rebuildWorldVisuals();
+    this.lastPhase = 'menu';
     this.emitUi();
   }
 
@@ -153,6 +174,12 @@ export class GameEngine {
 
   setControlMode(mode: ControlMode): void {
     this.sim.controlMode = mode;
+    this.emitUi();
+  }
+
+  setTimeOfDay(mode: TimeOfDay): void {
+    this.sim.timeOfDay = mode;
+    this.env.applyTimeOfDay(mode);
     this.emitUi();
   }
 
@@ -186,11 +213,11 @@ export class GameEngine {
     this.audio.setMuted(muted);
   }
 
-  private rebuildAircraftVisuals(): void {
-    for (const v of this.jetVisuals.values()) {
-      this.scene.remove(v.root);
-    }
+  private rebuildWorldVisuals(): void {
+    for (const v of this.jetVisuals.values()) this.scene.remove(v.root);
     this.jetVisuals.clear();
+    for (const s of this.shipVisuals.values()) this.scene.remove(s);
+    this.shipVisuals.clear();
 
     for (const a of this.sim.aircrafts) {
       const spec = AIRCRAFT_SPECS[a.specId];
@@ -199,6 +226,14 @@ export class GameEngine {
       visual.root.quaternion.set(a.orientation.x, a.orientation.y, a.orientation.z, a.orientation.w);
       this.scene.add(visual.root);
       this.jetVisuals.set(a.id, visual);
+    }
+
+    for (const s of this.sim.surfaceTargets) {
+      const ship = createProceduralShip();
+      ship.position.set(s.position.x, 0, s.position.z);
+      ship.rotation.y = (s.position.x * 0.01) % Math.PI;
+      this.scene.add(ship);
+      this.shipVisuals.set(s.id, ship);
     }
   }
 
@@ -241,6 +276,12 @@ export class GameEngine {
       this.processSimEvents();
     });
 
+    if (this.lastPhase !== 'victory' && this.sim.phase === 'victory') {
+      this.audio.playVictorySting();
+    }
+    this.lastPhase = this.sim.phase;
+
+    this.env.update(now * 0.001);
     this.syncVisuals(rawDt);
     this.updateCamera(rawDt);
     this.vfx.update(rawDt);
@@ -270,29 +311,27 @@ export class GameEngine {
         this.audio.playGunShot();
       } else if (ev.type === 'missile_launch') {
         if (ev.ownerId === 'player') {
-          this.audio.playMissileLaunch();
-          this.shakeIntensity = Math.max(this.shakeIntensity, 1.3);
+          this.audio.playMissileLaunch(Boolean(ev.isSpw));
+          this.shakeIntensity = Math.max(this.shakeIntensity, ev.isSpw ? 1.8 : 1.3);
         }
-        this.vfx.spawnSmoke(ev.position, 3.2, 0.7, 0xffffff);
+        this.vfx.spawnSmoke(ev.position, ev.isSpw ? 4.0 : 3.2, 0.75, 0xffffff);
       } else if (ev.type === 'flare') {
         this.vfx.spawnFlareBurst(ev.position);
-        if (ev.ownerId === 'player') {
-          this.audio.playFlare();
-        }
+        if (ev.ownerId === 'player') this.audio.playFlare();
       } else if (ev.type === 'lock_acquired') {
         this.audio.playLockAcquired();
+      } else if (ev.type === 'radio') {
+        this.audio.playRadioChirp();
       } else if (ev.type === 'hit') {
         this.vfx.spawnHitSpark(ev.position, ev.isMissile);
-        if (ev.targetId === 'player' || ev.isMissile) {
-          this.audio.playHit(ev.isMissile);
-        }
+        if (ev.targetId === 'player' || ev.isMissile) this.audio.playHit(ev.isMissile);
         if (ev.targetId === 'player') {
           this.shakeIntensity = Math.max(this.shakeIntensity, ev.isMissile ? 4.2 : 1.4);
         }
       } else if (ev.type === 'explosion') {
         this.vfx.spawnExplosion(ev.position);
         this.audio.playExplosion();
-        this.shakeIntensity = Math.max(this.shakeIntensity, ev.isPlayer ? 6 : 2.8);
+        this.shakeIntensity = Math.max(this.shakeIntensity, ev.isPlayer ? 6 : ev.isSurface ? 3.5 : 2.8);
       }
     }
   }
@@ -302,7 +341,6 @@ export class GameEngine {
     const emitTrail = this.trailTimer >= 0.06;
     if (emitTrail) this.trailTimer = 0;
 
-    // Aircraft
     for (const a of this.sim.aircrafts) {
       const v = this.jetVisuals.get(a.id);
       if (!v) continue;
@@ -318,7 +356,11 @@ export class GameEngine {
       v.burnerRight.scale.set(1, 1, burnerScale);
     }
 
-    // Bullets
+    for (const s of this.sim.surfaceTargets) {
+      const mesh = this.shipVisuals.get(s.id);
+      if (mesh) mesh.visible = s.alive;
+    }
+
     const activeBullets = new Set<number>();
     for (const b of this.sim.bullets) {
       activeBullets.add(b.id);
@@ -341,20 +383,19 @@ export class GameEngine {
       }
     }
 
-    // Missiles
     const activeMissiles = new Set<number>();
     for (const m of this.sim.missiles) {
       activeMissiles.add(m.id);
       let mesh = this.missileMeshes.get(m.id);
       if (!mesh) {
-        mesh = new THREE.Mesh(this.missileGeo, this.missileMat);
+        mesh = new THREE.Mesh(this.missileGeo, m.isSpw ? this.spwMissileMat : this.missileMat);
         this.scene.add(mesh);
         this.missileMeshes.set(m.id, mesh);
       }
       mesh.position.set(m.position.x, m.position.y, m.position.z);
       mesh.quaternion.set(m.orientation.x, m.orientation.y, m.orientation.z, m.orientation.w);
       if (emitTrail) {
-        this.vfx.spawnSmoke(m.position, 2.2, 0.78, 0xe2e8f0);
+        this.vfx.spawnSmoke(m.position, m.isSpw ? 2.8 : 2.2, 0.78, m.isSpw ? 0xfef3c7 : 0xe2e8f0);
       }
     }
     for (const [id, mesh] of this.missileMeshes.entries()) {
@@ -379,7 +420,6 @@ export class GameEngine {
     let desiredLook: THREE.Vector3;
     let desiredUp = new THREE.Vector3(0, 1, 0);
 
-    // Hide player jet mesh in first-person cockpit view
     const playerVisual = this.jetVisuals.get('player');
     if (playerVisual) {
       playerVisual.root.visible =
@@ -405,7 +445,6 @@ export class GameEngine {
 
       const jetUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat);
       if (this.sim.controlMode === 'novice') {
-        // Keep horizon mostly level and calm during novice banking turns
         desiredUp = jetUp.lerp(new THREE.Vector3(0, 1, 0), 0.72).normalize();
       } else {
         desiredUp = jetUp.lerp(new THREE.Vector3(0, 1, 0), 0.25).normalize();
@@ -417,7 +456,6 @@ export class GameEngine {
     this.camPos.lerp(desiredPos, posAlpha);
     this.camLook.lerp(desiredLook, lookAlpha);
 
-    // Subtle shake decay
     let shakeX = 0;
     let shakeY = 0;
     if (this.shakeIntensity > 0.01) {
@@ -465,6 +503,7 @@ export class GameEngine {
         id: t.id,
         callsign: t.callsign,
         isAce: t.isAce,
+        isSurface: t.isSurface,
         isPrimary: t.isPrimary,
         isLocked: t.isLocked,
         lockProgress: t.lockProgress,
@@ -478,9 +517,8 @@ export class GameEngine {
       };
     });
 
-    // Gun lead indicator for primary target
     let leadPip: EngineUiPayload['leadPip'] = null;
-    const primary = snap.targets.find((t) => t.isPrimary);
+    const primary = snap.targets.find((t) => t.isPrimary && !t.isSurface);
     if (primary && primary.distance < 1300) {
       const tFlight = primary.distance / 980;
       const lead = new THREE.Vector3(
@@ -521,6 +559,7 @@ export class GameEngine {
     this.bulletMatEnemy.dispose();
     this.missileGeo.dispose();
     this.missileMat.dispose();
+    this.spwMissileMat.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

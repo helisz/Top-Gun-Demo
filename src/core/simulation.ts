@@ -1,5 +1,5 @@
 import { computeAiControl } from './ai';
-import { ENEMY_CALLSIGNS, getEnemySpec, getPlayerSpec, AIRCRAFT_SPECS } from './aircraft';
+import { AIRCRAFT_SPECS, ENEMY_CALLSIGNS, getEnemySpec, getPlayerSpec } from './aircraft';
 import { findBestLockTarget, stepBullets, stepMissiles } from './combat';
 import {
   addVec3,
@@ -11,6 +11,7 @@ import {
   quatFromEulerYXZ,
   scaleVec3,
 } from './math';
+import { getMissionById, MISSIONS } from './missions';
 import { stepAircraftPhysics } from './physics';
 import type {
   AircraftEntity,
@@ -21,22 +22,30 @@ import type {
   GamePhase,
   HudSnapshot,
   MissileEntity,
+  MissionDef,
   SimEvent,
+  SpwType,
+  SurfaceTargetEntity,
+  TimeOfDay,
 } from './types';
-import { WORLD_CONFIG } from './types';
+import { SPW_SPECS, WORLD_CONFIG } from './types';
 
 export class GameSimulation {
   phase: GamePhase = 'menu';
+  mission: MissionDef = MISSIONS[0];
+  timeOfDay: TimeOfDay = MISSIONS[0].timeOfDay;
   faction: FactionId = 'cn';
   controlMode: ControlMode = 'novice';
+  spwType: SpwType = 'qaam';
   aircrafts: AircraftEntity[] = [];
+  surfaceTargets: SurfaceTargetEntity[] = [];
   bullets: BulletEntity[] = [];
   missiles: MissileEntity[] = [];
   events: SimEvent[] = [];
 
   timeElapsed = 0;
   kills = 0;
-  totalEnemies = 3;
+  totalTargets = 3;
   score = 0;
   selectedTargetId: string | null = null;
   radioMessage: { speaker: string; text: string; faction: FactionId | 'awacs'; ttl: number } | null =
@@ -45,16 +54,26 @@ export class GameSimulation {
   private nextProjId = 1;
   private lastSwitchPressed = false;
   private lastMissilePressed = false;
+  private lastSpwPressed = false;
   private lastFlarePressed = false;
 
   constructor(faction: FactionId = 'cn') {
-    this.setupMission(faction, 'menu');
+    this.setupMission(faction, 'menu', MISSIONS[0].id, 'qaam');
   }
 
-  setupMission(faction: FactionId, initialPhase: GamePhase = 'playing'): void {
+  setupMission(
+    faction: FactionId,
+    initialPhase: GamePhase = 'playing',
+    missionId: string = this.mission.id,
+    spwType: SpwType = this.spwType
+  ): void {
+    this.mission = getMissionById(missionId);
+    this.timeOfDay = this.mission.timeOfDay;
     this.faction = faction;
+    this.spwType = spwType;
     this.phase = initialPhase;
     this.aircrafts = [];
+    this.surfaceTargets = [];
     this.bullets = [];
     this.missiles = [];
     this.events = [];
@@ -63,8 +82,10 @@ export class GameSimulation {
     this.score = 0;
     this.nextProjId = 1;
     this.lastFlarePressed = false;
+    this.lastSpwPressed = false;
 
     const playerSpec = getPlayerSpec(faction);
+    const spwSpec = SPW_SPECS[spwType];
     const enemyFaction: FactionId = faction === 'cn' ? 'us' : 'cn';
     const enemySpec = getEnemySpec(faction);
     const callsigns = ENEMY_CALLSIGNS[faction];
@@ -75,7 +96,7 @@ export class GameSimulation {
       faction,
       specId: playerSpec.id,
       callsign: playerSpec.callsign,
-      position: { x: 0, y: 520, z: 980 },
+      position: { x: 0, y: 520, z: 1020 },
       orientation: quatFromEulerYXZ(0, 0, 0),
       velocity: { x: 0, y: 0, z: -playerSpec.cruiseSpeed },
       speed: playerSpec.cruiseSpeed,
@@ -88,6 +109,10 @@ export class GameSimulation {
       maxMissiles: playerSpec.maxMissiles,
       missileCooldown: 0,
       missileReloadTimer: 0,
+      spwAmmo: spwSpec.maxAmmo,
+      maxSpwAmmo: spwSpec.maxAmmo,
+      spwCooldown: 0,
+      spwType,
       gunCooldown: 0,
       lockTargetId: null,
       lockProgress: 0,
@@ -105,39 +130,48 @@ export class GameSimulation {
     };
     this.aircrafts.push(player);
 
-    const spawns = [
-      { x: -340, y: 560, z: -860, isAce: false },
-      { x: 340, y: 540, z: -900, isAce: false },
-      { x: 0, y: 690, z: -1240, isAce: true },
+    const airSpawns = [
+      { x: -340, y: 560, z: -860 },
+      { x: 340, y: 540, z: -900 },
+      { x: 0, y: 690, z: -1240 },
+      { x: -560, y: 640, z: -1380 },
     ];
 
-    spawns.forEach((sp, i) => {
+    for (let i = 0; i < this.mission.enemyCount; i++) {
+      const sp = airSpawns[i % airSpawns.length];
+      const isAce = this.mission.hasAce && i === this.mission.enemyCount - 1;
       this.aircrafts.push({
         id: `enemy-${i + 1}`,
         isPlayer: false,
         faction: enemyFaction,
         specId: enemySpec.id,
-        callsign: callsigns[i] ?? `BOGEY-${i + 1}`,
+        callsign: isAce
+          ? faction === 'cn' ? 'VALKYRIE-0' : 'TIANLONG-0'
+          : callsigns[i % callsigns.length] ?? `BOGEY-${i + 1}`,
         position: { x: sp.x, y: sp.y, z: sp.z },
         orientation: quatFromEulerYXZ(Math.PI, 0, 0),
         velocity: { x: 0, y: 0, z: enemySpec.cruiseSpeed },
         speed: enemySpec.cruiseSpeed,
         throttleValue: 0.5,
         afterburner: false,
-        hp: sp.isAce ? 130 : 85,
-        maxHp: sp.isAce ? 130 : 85,
+        hp: isAce ? 140 : 85,
+        maxHp: isAce ? 140 : 85,
         alive: true,
-        missiles: sp.isAce ? 6 : 4,
-        maxMissiles: sp.isAce ? 6 : 4,
+        missiles: isAce ? 6 : 4,
+        maxMissiles: isAce ? 6 : 4,
         missileCooldown: 3.5 + i,
         missileReloadTimer: 0,
+        spwAmmo: 0,
+        maxSpwAmmo: 0,
+        spwCooldown: 0,
+        spwType: 'qaam',
         gunCooldown: 0,
         lockTargetId: null,
         lockProgress: 0,
         aiState: 'pursue',
         aiTimer: 1.5,
         targetId: 'player',
-        isAce: sp.isAce,
+        isAce,
         gForce: 1,
         highG: false,
         flares: 0,
@@ -146,17 +180,39 @@ export class GameSimulation {
         rollInputSmooth: 0,
         pitchInputSmooth: 0,
       });
-    });
+    }
 
-    this.totalEnemies = spawns.length;
-    this.selectedTargetId = 'enemy-1';
+    const shipCoords = [
+      { x: -620, z: -720 },
+      { x: 620, z: -760 },
+      { x: -240, z: -1380 },
+      { x: 300, z: -1440 },
+    ];
+    for (let i = 0; i < this.mission.surfaceTargets; i++) {
+      const sc = shipCoords[i % shipCoords.length];
+      this.surfaceTargets.push({
+        id: `ship-${i + 1}`,
+        faction: enemyFaction,
+        callsign: `DDG-${i + 1}`,
+        position: { x: sc.x, y: 8, z: sc.z },
+        hp: 120,
+        maxHp: 120,
+        alive: true,
+      });
+    }
+
+    this.totalTargets = this.mission.enemyCount + this.mission.surfaceTargets;
+    this.selectedTargetId =
+      this.mission.surfaceTargets > 0 ? 'ship-1' : 'enemy-1';
 
     if (initialPhase === 'playing') {
-      const opening =
-        faction === 'cn'
-          ? { speaker: 'AWACS // KUNPENG', text: 'Long-1, three unidentified contacts closing on Sector 04. Weapons free.' }
-          : { speaker: 'AWACS // OVERLORD', text: 'Reaper-1, three hostiles inbound Sector 04. Weapons free.' };
-      this.pushRadio(opening.speaker, opening.text, 'awacs', 5.5);
+      const speaker = faction === 'cn' ? 'AWACS // KUNPENG' : 'AWACS // OVERLORD';
+      this.pushRadio(
+        speaker,
+        `${this.mission.code} ${this.mission.title}: ${this.mission.briefing}`,
+        'awacs',
+        5.8
+      );
     } else {
       this.radioMessage = null;
     }
@@ -185,14 +241,24 @@ export class GameSimulation {
     }
 
     if (this.phase !== 'playing') {
-      // Gentle cinematic cruise during menu
       if (this.phase === 'menu') {
         const player = this.getPlayer();
         if (player) {
           stepAircraftPhysics(
             player,
             AIRCRAFT_SPECS[player.specId],
-            { pitch: 0.02, roll: 0.16, yaw: 0, throttle: 0.1, fireGun: false, fireMissile: false, switchTarget: false, deployFlare: false, source: 'keyboard' },
+            {
+              pitch: 0.02,
+              roll: 0.16,
+              yaw: 0,
+              throttle: 0.1,
+              fireGun: false,
+              fireMissile: false,
+              fireSpw: false,
+              switchTarget: false,
+              deployFlare: false,
+              source: 'keyboard',
+            },
             'novice',
             dt
           );
@@ -204,19 +270,18 @@ export class GameSimulation {
     this.timeElapsed += dt;
     const player = this.getPlayer();
 
-    // Target switching edge detection
     if (input.switchTarget && !this.lastSwitchPressed) {
       this.cycleTarget();
     }
     this.lastSwitchPressed = input.switchTarget;
 
-    // Update each aircraft
     for (const a of this.aircrafts) {
       if (!a.alive) continue;
       const spec = AIRCRAFT_SPECS[a.specId];
 
       a.gunCooldown = Math.max(0, a.gunCooldown - dt);
       a.missileCooldown = Math.max(0, a.missileCooldown - dt);
+      a.spwCooldown = Math.max(0, a.spwCooldown - dt);
       a.flareCooldown = Math.max(0, a.flareCooldown - dt);
       if (a.missiles < a.maxMissiles) {
         a.missileReloadTimer += dt;
@@ -234,9 +299,14 @@ export class GameSimulation {
           this.fireGun(a, spec.gunCooldownSec);
         }
         if (input.fireMissile && !this.lastMissilePressed && a.missiles > 0 && a.missileCooldown <= 0) {
-          this.fireMissile(a, a.lockProgress >= 1 ? a.lockTargetId : null);
+          this.fireMissile(a, a.lockProgress >= 1 ? a.lockTargetId : null, false);
         }
         this.lastMissilePressed = input.fireMissile;
+
+        if (input.fireSpw && !this.lastSpwPressed && a.spwAmmo > 0 && a.spwCooldown <= 0) {
+          this.fireMissile(a, a.lockProgress >= 1 ? a.lockTargetId : this.selectedTargetId, true);
+        }
+        this.lastSpwPressed = input.fireSpw;
 
         if (input.deployFlare && !this.lastFlarePressed && a.flares > 0 && a.flareCooldown <= 0) {
           this.deployFlares(a);
@@ -249,29 +319,40 @@ export class GameSimulation {
           this.fireGun(a, spec.gunCooldownSec * 1.9);
         }
         if (aiInput.fireMissile && a.missiles > 0 && a.missileCooldown <= 0) {
-          this.fireMissile(a, player.id);
+          this.fireMissile(a, player.id, false);
         }
       }
     }
 
-    // Ensure selected target is alive
     if (this.selectedTargetId) {
-      const sel = this.aircrafts.find((a) => a.id === this.selectedTargetId && a.alive);
-      if (!sel) {
+      const selAir = this.aircrafts.find((a) => a.id === this.selectedTargetId && a.alive);
+      const selSurf = this.surfaceTargets.find((s) => s.id === this.selectedTargetId && s.alive);
+      if (!selAir && !selSurf) {
         this.cycleTarget();
       }
     }
 
-    // Step projectiles
-    this.bullets = stepBullets(this.bullets, this.aircrafts, dt, (b, target) => {
-      this.applyDamage(target, WORLD_CONFIG.gunDamage, b.position, false);
-    });
+    this.bullets = stepBullets(
+      this.bullets,
+      this.aircrafts,
+      dt,
+      (b, target) => this.applyDamage(target, WORLD_CONFIG.gunDamage, b.position, false),
+      this.surfaceTargets,
+      (b, surf) => this.applySurfaceDamage(surf, WORLD_CONFIG.gunDamage * 1.1, b.position, false)
+    );
 
-    this.missiles = stepMissiles(this.missiles, this.aircrafts, dt, (m, target) => {
-      this.applyDamage(target, m.damage, m.position, true);
-    });
+    this.missiles = stepMissiles(
+      this.missiles,
+      this.aircrafts,
+      dt,
+      (m, target) => this.applyDamage(target, m.damage, m.position, true),
+      this.surfaceTargets,
+      (m, surf) => {
+        const bonus = m.spwType === 'agm' ? 1.25 : 1.0;
+        this.applySurfaceDamage(surf, m.damage * bonus, m.position, true);
+      }
+    );
 
-    // Check win / loss
     if (!player.alive) {
       this.phase = 'defeat';
       this.pushRadio(
@@ -280,12 +361,12 @@ export class GameSimulation {
         'awacs',
         6
       );
-    } else if (this.kills >= this.totalEnemies) {
+    } else if (this.kills >= this.totalTargets) {
       this.phase = 'victory';
-      this.score += Math.max(0, Math.round(1200 - this.timeElapsed * 5));
+      this.score += Math.max(0, Math.round(1400 - this.timeElapsed * 5));
       this.pushRadio(
         this.faction === 'cn' ? 'AWACS // KUNPENG' : 'AWACS // OVERLORD',
-        this.faction === 'cn' ? 'All hostiles splashed. Airspace secured. RTB!' : 'All bandits splashed. Airspace clear. RTB.',
+        this.faction === 'cn' ? 'All targets destroyed. Airspace secured. RTB!' : 'All objectives cleared. Airspace secure. RTB.',
         'awacs',
         6
       );
@@ -293,18 +374,21 @@ export class GameSimulation {
   }
 
   private cycleTarget(): void {
-    const enemies = this.aircrafts.filter((a) => !a.isPlayer && a.alive);
-    if (enemies.length === 0) {
+    const ids = [
+      ...this.aircrafts.filter((a) => !a.isPlayer && a.alive).map((a) => a.id),
+      ...this.surfaceTargets.filter((s) => s.alive).map((s) => s.id),
+    ];
+    if (ids.length === 0) {
       this.selectedTargetId = null;
       return;
     }
-    const idx = enemies.findIndex((e) => e.id === this.selectedTargetId);
-    this.selectedTargetId = enemies[(idx + 1) % enemies.length].id;
+    const idx = ids.indexOf(this.selectedTargetId ?? '');
+    this.selectedTargetId = ids[(idx + 1) % ids.length];
   }
 
   private updatePlayerLock(player: AircraftEntity, dt: number): void {
     const enemies = this.aircrafts.filter((a) => !a.isPlayer && a.alive);
-    const best = findBestLockTarget(player, enemies, this.selectedTargetId);
+    const best = findBestLockTarget(player, enemies, this.selectedTargetId, this.surfaceTargets);
     if (best) {
       if (player.lockTargetId !== best.id) {
         player.lockTargetId = best.id;
@@ -337,7 +421,38 @@ export class GameSimulation {
     this.events.push({ type: 'gun_fire', ownerId: shooter.id, position: cloneVec3(spawnPos) });
   }
 
-  private fireMissile(shooter: AircraftEntity, targetId: string | null): void {
+  fireMissile(shooter: AircraftEntity, targetId: string | null, isSpw: boolean): void {
+    if (isSpw) {
+      const spw = SPW_SPECS[shooter.spwType];
+      shooter.spwAmmo = Math.max(0, shooter.spwAmmo - 1);
+      shooter.spwCooldown = spw.cooldownSec;
+      const fwd = forwardFromQuat(shooter.orientation);
+      const spawnPos = addVec3(shooter.position, scaleVec3(fwd, 12));
+      this.missiles.push({
+        id: this.nextProjId++,
+        ownerId: shooter.id,
+        faction: shooter.faction,
+        targetId,
+        position: spawnPos,
+        orientation: cloneQuat(shooter.orientation),
+        velocity: scaleVec3(fwd, spw.speed),
+        speed: spw.speed,
+        life: WORLD_CONFIG.missileLife + 1.5,
+        turnRate: spw.turnRate,
+        damage: spw.damage,
+        isSpw: true,
+        spwType: shooter.spwType,
+      });
+      this.events.push({
+        type: 'missile_launch',
+        ownerId: shooter.id,
+        targetId,
+        position: cloneVec3(spawnPos),
+        isSpw: true,
+      });
+      return;
+    }
+
     shooter.missiles = Math.max(0, shooter.missiles - 1);
     shooter.missileCooldown = shooter.isPlayer ? 0.55 : 4.2;
     const fwd = forwardFromQuat(shooter.orientation);
@@ -372,7 +487,6 @@ export class GameSimulation {
       position: cloneVec3(aircraft.position),
     });
 
-    // Break tracking of incoming enemy missiles within range
     for (const m of this.missiles) {
       if (m.targetId === aircraft.id && distanceVec3(m.position, aircraft.position) < WORLD_CONFIG.flareBreakRange) {
         m.targetId = null;
@@ -380,12 +494,7 @@ export class GameSimulation {
     }
 
     if (aircraft.isPlayer) {
-      this.pushRadio(
-        aircraft.callsign,
-        'Flares out! Breaking missile lock!',
-        aircraft.faction,
-        2.4
-      );
+      this.pushRadio(aircraft.callsign, 'Flares out! Breaking missile lock!', aircraft.faction, 2.4);
     }
   }
 
@@ -413,9 +522,7 @@ export class GameSimulation {
         this.score += target.isAce ? 1200 : 600;
         this.pushRadio(
           this.faction === 'cn' ? 'LONG-1' : 'REAPER-1',
-          this.faction === 'cn'
-            ? `Splash one, ${target.callsign} down!${target.isAce ? ' Hostile ace eliminated.' : ''}`
-            : `Splash one, ${target.callsign} down!${target.isAce ? ' Hostile ace eliminated.' : ''}`,
+          `Splash one, ${target.callsign} down!${target.isAce ? ' Hostile ace eliminated.' : ''}`,
           this.faction,
           3.5
         );
@@ -423,17 +530,50 @@ export class GameSimulation {
     }
   }
 
+  private applySurfaceDamage(
+    target: SurfaceTargetEntity,
+    amount: number,
+    hitPos: { x: number; y: number; z: number },
+    isMissile: boolean
+  ): void {
+    if (!target.alive) return;
+    target.hp = Math.max(0, target.hp - amount);
+    this.events.push({ type: 'hit', targetId: target.id, position: cloneVec3(hitPos), isMissile });
+
+    if (target.hp <= 0) {
+      target.alive = false;
+      this.kills++;
+      this.score += 550;
+      this.events.push({
+        type: 'explosion',
+        targetId: target.id,
+        position: cloneVec3(target.position),
+        isPlayer: false,
+        isAce: false,
+        isSurface: true,
+      });
+      this.pushRadio(
+        this.faction === 'cn' ? 'LONG-1' : 'REAPER-1',
+        `Direct hit! Surface target ${target.callsign} neutralized.`,
+        this.faction,
+        3.2
+      );
+    }
+  }
+
   getSnapshot(inputSource: ControlFrame['source']): HudSnapshot {
     const player = this.getPlayer();
     const spec = AIRCRAFT_SPECS[player.specId];
+    const spwSpec = SPW_SPECS[player.spwType];
     const hpr = headingPitchRollFromQuat(player.orientation);
 
-    const targets = this.aircrafts
+    const airTargets = this.aircrafts
       .filter((a) => !a.isPlayer && a.alive)
       .map((e) => ({
         id: e.id,
         callsign: e.callsign,
         isAce: e.isAce,
+        isSurface: false,
         hp: e.hp,
         maxHp: e.maxHp,
         distance: Math.round(distanceVec3(player.position, e.position)),
@@ -442,8 +582,26 @@ export class GameSimulation {
         isPrimary: e.id === this.selectedTargetId,
         isLocked: player.lockTargetId === e.id && player.lockProgress >= 1,
         lockProgress: player.lockTargetId === e.id ? player.lockProgress : 0,
-      }))
-      .sort((a, b) => a.distance - b.distance);
+      }));
+
+    const surfTargets = this.surfaceTargets
+      .filter((s) => s.alive)
+      .map((s) => ({
+        id: s.id,
+        callsign: s.callsign,
+        isAce: false,
+        isSurface: true,
+        hp: s.hp,
+        maxHp: s.maxHp,
+        distance: Math.round(distanceVec3(player.position, s.position)),
+        position: cloneVec3(s.position),
+        velocity: { x: 0, y: 0, z: 0 },
+        isPrimary: s.id === this.selectedTargetId,
+        isLocked: player.lockTargetId === s.id && player.lockProgress >= 1,
+        lockProgress: player.lockTargetId === s.id ? player.lockProgress : 0,
+      }));
+
+    const targets = [...airTargets, ...surfTargets].sort((a, b) => a.distance - b.distance);
 
     let incomingMissileWarning = false;
     let incomingMissileDistance = Infinity;
@@ -461,11 +619,16 @@ export class GameSimulation {
 
     return {
       phase: this.phase,
+      missionId: this.mission.id,
+      missionCode: this.mission.code,
+      missionTitle: this.mission.title,
+      missionType: this.mission.type,
+      timeOfDay: this.timeOfDay,
       faction: this.faction,
       controlMode: this.controlMode,
       timeElapsed: this.timeElapsed,
       kills: this.kills,
-      totalEnemies: this.totalEnemies,
+      totalTargets: this.totalTargets,
       score: this.score,
       player: {
         callsign: player.callsign,
@@ -481,6 +644,12 @@ export class GameSimulation {
         missileReady: player.missiles > 0 && player.missileCooldown <= 0,
         missileReloadPct:
           player.missiles < player.maxMissiles ? player.missileReloadTimer / spec.missileReloadSec : 1,
+        spwType: player.spwType,
+        spwAmmo: player.spwAmmo,
+        maxSpwAmmo: player.maxSpwAmmo,
+        spwReady: player.spwAmmo > 0 && player.spwCooldown <= 0,
+        spwCooldownPct:
+          player.spwAmmo <= 0 ? 0 : 1 - Math.min(1, player.spwCooldown / spwSpec.cooldownSec),
         flares: player.flares,
         maxFlares: player.maxFlares,
         flareReady: player.flares > 0 && player.flareCooldown <= 0,

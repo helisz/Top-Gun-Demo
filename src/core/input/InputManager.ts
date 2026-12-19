@@ -23,6 +23,7 @@ export interface TouchInputState {
   throttle: number;
   fireGun: boolean;
   fireMissile: boolean;
+  fireSpw: boolean;
   switchTarget: boolean;
   deployFlare: boolean;
 }
@@ -46,6 +47,7 @@ export class InputManager {
     throttle: 0,
     fireGun: false,
     fireMissile: false,
+    fireSpw: false,
     switchTarget: false,
     deployFlare: false,
   };
@@ -120,6 +122,7 @@ export class InputManager {
       throttle: 0,
       fireGun: false,
       fireMissile: false,
+      fireSpw: false,
       switchTarget: false,
       deployFlare: false,
     };
@@ -175,6 +178,7 @@ export class InputManager {
       Math.abs(this.touchState.throttle) > 0.01 ||
       this.touchState.fireGun ||
       this.touchState.fireMissile ||
+      this.touchState.fireSpw ||
       this.touchState.switchTarget ||
       this.touchState.deployFlare;
   }
@@ -206,6 +210,7 @@ export class InputManager {
 
     const kbGun = this.keys.has('Space');
     const kbMissile = this.keys.has('KeyF') || this.keys.has('KeyM');
+    const kbSpw = this.keys.has('KeyG') || this.keys.has('KeyB');
     const kbSwitch = this.keys.has('Tab') || this.keys.has('KeyT');
     const kbFlare = this.keys.has('KeyX') || this.keys.has('KeyR');
 
@@ -216,6 +221,7 @@ export class InputManager {
     let gpThrottle = 0;
     let gpGun = false;
     let gpMissile = false;
+    let gpSpw = false;
     let gpSwitch = false;
     let gpFlare = false;
     let gpActive = false;
@@ -232,6 +238,7 @@ export class InputManager {
         gpThrottle = clamp(rt - lt, -1, 1);
         gpGun = Boolean(pad.buttons[0]?.pressed || pad.buttons[5]?.pressed);
         gpMissile = Boolean(pad.buttons[1]?.pressed || pad.buttons[4]?.pressed);
+        gpSpw = Boolean(pad.buttons[11]?.pressed || pad.buttons[9]?.pressed);
         gpFlare = Boolean(pad.buttons[2]?.pressed || pad.buttons[8]?.pressed);
         gpSwitch = Boolean(pad.buttons[3]?.pressed);
         gpActive =
@@ -241,6 +248,7 @@ export class InputManager {
           Math.abs(gpThrottle) > 0.05 ||
           gpGun ||
           gpMissile ||
+          gpSpw ||
           gpFlare ||
           gpSwitch;
       }
@@ -253,6 +261,7 @@ export class InputManager {
     let throttle = kbThrottle;
     let fireGun = kbGun || this.mouseLeftDown;
     let fireMissile = kbMissile || this.mouseRightDown;
+    let fireSpw = kbSpw;
     let switchTarget = kbSwitch;
     let deployFlare = kbFlare;
     let source: ControlFrame['source'] = 'keyboard';
@@ -266,6 +275,7 @@ export class InputManager {
       throttle = Math.abs(gpThrottle) > 0.05 ? gpThrottle : kbThrottle;
       fireGun = fireGun || gpGun;
       fireMissile = fireMissile || gpMissile;
+      fireSpw = fireSpw || gpSpw;
       switchTarget = switchTarget || gpSwitch;
       deployFlare = deployFlare || gpFlare;
       source = 'gamepad';
@@ -275,6 +285,7 @@ export class InputManager {
       throttle = this.touchState.throttle;
       fireGun = this.touchState.fireGun;
       fireMissile = this.touchState.fireMissile;
+      fireSpw = this.touchState.fireSpw;
       switchTarget = this.touchState.switchTarget;
       deployFlare = this.touchState.deployFlare;
       source = 'touch';
@@ -296,6 +307,7 @@ export class InputManager {
       throttle: clamp(throttle, -1, 1),
       fireGun,
       fireMissile,
+      fireSpw,
       switchTarget,
       deployFlare,
       source,

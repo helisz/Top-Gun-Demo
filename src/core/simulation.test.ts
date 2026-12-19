@@ -5,6 +5,7 @@ import { findBestLockTarget, stepMissiles } from './combat';
 import { applyDeadzone, applyStickCurve } from './input/InputManager';
 import { FixedTimestepLoop } from './loop';
 import { forwardFromQuat, quatFromEulerYXZ, quatIdentity, rightFromQuat, upFromQuat } from './math';
+import { computeMissionRank, MISSIONS } from './missions';
 import { stepAircraftPhysics } from './physics';
 import { GameSimulation } from './simulation';
 import type { ControlFrame, MissileEntity } from './types';
@@ -16,6 +17,7 @@ const neutralInput: ControlFrame = {
   throttle: 0,
   fireGun: false,
   fireMissile: false,
+  fireSpw: false,
   switchTarget: false,
   deployFlare: false,
   source: 'keyboard',
@@ -240,5 +242,28 @@ describe('Mission lifecycle', () => {
     sim.deployFlares(player);
     expect(player.flares).toBe(startFlares - 1);
     expect(sim.missiles[0].targetId).toBeNull();
+  });
+
+  it('spawns naval surface targets for OP 02 strike mission and fires SPW', () => {
+    const sim = new GameSimulation('us');
+    sim.setupMission('us', 'playing', 'op02-strike', 'agm');
+    expect(sim.surfaceTargets).toHaveLength(4);
+    expect(sim.aircrafts.filter((a) => !a.isPlayer)).toHaveLength(2);
+    expect(sim.totalTargets).toBe(6);
+
+    const player = sim.getPlayer();
+    const startSpw = player.spwAmmo;
+    sim.fireMissile(player, 'ship-1', true);
+    expect(player.spwAmmo).toBe(startSpw - 1);
+    expect(sim.missiles[0].isSpw).toBe(true);
+    expect(sim.missiles[0].spwType).toBe('agm');
+  });
+
+  it('computes S, A, B, and C mission ranks accurately', () => {
+    const m = MISSIONS[0];
+    expect(computeMissionRank(m, m.sRankScore + 500, m.parTimeSec - 10, 0.9)).toBe('S');
+    expect(computeMissionRank(m, m.sRankScore, m.parTimeSec + 30, 0.8)).toBe('A');
+    expect(computeMissionRank(m, m.sRankScore * 0.8, m.parTimeSec + 30, 0.8)).toBe('B');
+    expect(computeMissionRank(m, 500, m.parTimeSec + 60, 0.2)).toBe('C');
   });
 });

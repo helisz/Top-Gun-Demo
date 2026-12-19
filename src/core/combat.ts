@@ -8,32 +8,47 @@ import {
   scaleVec3,
   subVec3,
 } from './math';
-import type { AircraftEntity, BulletEntity, MissileEntity } from './types';
+import type { AircraftEntity, BulletEntity, MissileEntity, SurfaceTargetEntity, Vec3 } from './types';
 import { WORLD_CONFIG } from './types';
+
+export interface LockCandidate {
+  id: string;
+  position: Vec3;
+  isSurface: boolean;
+}
 
 export function findBestLockTarget(
   shooter: AircraftEntity,
   enemies: AircraftEntity[],
-  preferredId: string | null
-): AircraftEntity | null {
+  preferredId: string | null,
+  surfaceTargets: SurfaceTargetEntity[] = []
+): LockCandidate | null {
   const fwd = forwardFromQuat(shooter.orientation);
-  let best: AircraftEntity | null = null;
+  let best: LockCandidate | null = null;
   let bestScore = Infinity;
 
+  const candidates: LockCandidate[] = [];
   for (const e of enemies) {
     if (!e.alive || e.faction === shooter.faction) continue;
-    const dist = distanceVec3(shooter.position, e.position);
+    candidates.push({ id: e.id, position: e.position, isSurface: false });
+  }
+  for (const s of surfaceTargets) {
+    if (!s.alive || s.faction === shooter.faction) continue;
+    candidates.push({ id: s.id, position: s.position, isSurface: true });
+  }
+
+  for (const c of candidates) {
+    const dist = distanceVec3(shooter.position, c.position);
     if (dist > WORLD_CONFIG.missileLockRange) continue;
-    const dir = normalizeVec3(subVec3(e.position, shooter.position));
+    const dir = normalizeVec3(subVec3(c.position, shooter.position));
     const cosAngle = dotVec3(fwd, dir);
     if (cosAngle < WORLD_CONFIG.missileLockConeCos) continue;
 
-    // Favor currently selected target and centered targets
     let score = dist + (1 - cosAngle) * 1800;
-    if (e.id === preferredId) score *= 0.65;
+    if (c.id === preferredId) score *= 0.65;
     if (score < bestScore) {
       bestScore = score;
-      best = e;
+      best = c;
     }
   }
   return best;
@@ -43,7 +58,9 @@ export function stepBullets(
   bullets: BulletEntity[],
   aircrafts: AircraftEntity[],
   dt: number,
-  onHit: (bullet: BulletEntity, target: AircraftEntity) => void
+  onHit: (bullet: BulletEntity, target: AircraftEntity) => void,
+  surfaceTargets: SurfaceTargetEntity[] = [],
+  onSurfaceHit?: (bullet: BulletEntity, target: SurfaceTargetEntity) => void
 ): BulletEntity[] {
   const aliveBullets: BulletEntity[] = [];
   for (const b of bullets) {
@@ -51,7 +68,7 @@ export function stepBullets(
     if (b.life <= 0) continue;
 
     b.position = addVec3(b.position, scaleVec3(b.velocity, dt));
-    if (b.position.y <= WORLD_CONFIG.oceanLevel) continue;
+    if (b.position.y < WORLD_CONFIG.oceanLevel) continue;
 
     let hit = false;
     for (const a of aircrafts) {
@@ -60,6 +77,16 @@ export function stepBullets(
         onHit(b, a);
         hit = true;
         break;
+      }
+    }
+    if (!hit && onSurfaceHit) {
+      for (const s of surfaceTargets) {
+        if (!s.alive || s.faction === b.faction) continue;
+        if (distanceVec3(b.position, s.position) < 42) {
+          onSurfaceHit(b, s);
+          hit = true;
+          break;
+        }
       }
     }
     if (!hit) {
@@ -73,7 +100,9 @@ export function stepMissiles(
   missiles: MissileEntity[],
   aircrafts: AircraftEntity[],
   dt: number,
-  onHit: (missile: MissileEntity, target: AircraftEntity) => void
+  onHit: (missile: MissileEntity, target: AircraftEntity) => void,
+  surfaceTargets: SurfaceTargetEntity[] = [],
+  onSurfaceHit?: (missile: MissileEntity, target: SurfaceTargetEntity) => void
 ): MissileEntity[] {
   const aliveMissiles: MissileEntity[] = [];
   for (const m of missiles) {
@@ -81,19 +110,23 @@ export function stepMissiles(
     if (m.life <= 0) continue;
 
     if (m.targetId) {
-      const target = aircrafts.find((a) => a.id === m.targetId && a.alive);
-      if (target) {
-        const toTarget = subVec3(target.position, m.position);
-        const dist = Math.max(distanceVec3(target.position, m.position), 1);
+      const airTarget = aircrafts.find((a) => a.id === m.targetId && a.alive);
+      const surfTarget = !airTarget ? surfaceTargets.find((s) => s.id === m.targetId && s.alive) : undefined;
+      const targetPos = airTarget?.position ?? surfTarget?.position;
+      const targetVel = airTarget?.velocity ?? { x: 0, y: 0, z: 0 };
+
+      if (targetPos) {
+        const toTarget = subVec3(targetPos, m.position);
+        const dist = Math.max(distanceVec3(targetPos, m.position), 1);
         const losDir = normalizeVec3(toTarget);
-        const relVel = subVec3(m.velocity, target.velocity);
+        const relVel = subVec3(m.velocity, targetVel);
         const closingSpeed = Math.max(
           relVel.x * losDir.x + relVel.y * losDir.y + relVel.z * losDir.z,
           m.speed * 0.45
         );
         // Closing-rate Proportional Navigation lead
         const timeToGo = Math.min(dist / closingSpeed, 1.35);
-        const aimPoint = addVec3(target.position, scaleVec3(target.velocity, timeToGo * 0.72));
+        const aimPoint = addVec3(targetPos, scaleVec3(targetVel, timeToGo * 0.72));
         const desiredDir = normalizeVec3(subVec3(aimPoint, m.position));
         m.orientation = rotateTowardDirection(m.orientation, desiredDir, m.turnRate * dt);
       }
@@ -103,7 +136,7 @@ export function stepMissiles(
     m.velocity = scaleVec3(fwd, m.speed);
     m.position = addVec3(m.position, scaleVec3(m.velocity, dt));
 
-    if (m.position.y <= WORLD_CONFIG.oceanLevel) continue;
+    if (m.position.y < WORLD_CONFIG.oceanLevel - 4) continue;
 
     let hit = false;
     for (const a of aircrafts) {
@@ -112,6 +145,16 @@ export function stepMissiles(
         onHit(m, a);
         hit = true;
         break;
+      }
+    }
+    if (!hit && onSurfaceHit) {
+      for (const s of surfaceTargets) {
+        if (!s.alive || s.faction === m.faction) continue;
+        if (distanceVec3(m.position, s.position) < 52) {
+          onSurfaceHit(m, s);
+          hit = true;
+          break;
+        }
       }
     }
     if (!hit) {

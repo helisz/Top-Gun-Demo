@@ -35,7 +35,16 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ onChange }) => {
 
     return () => {
       manager.destroy();
-      onChange({ roll: 0, pitch: 0, throttle: 0, fireGun: false, fireMissile: false, switchTarget: false, deployFlare: false });
+      onChange({
+        roll: 0,
+        pitch: 0,
+        throttle: 0,
+        fireGun: false,
+        fireMissile: false,
+        fireSpw: false,
+        switchTarget: false,
+        deployFlare: false,
+      });
     };
   }, [onChange]);
 
@@ -74,6 +83,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ onChange }) => {
           </button>
         </div>
         <div className="touch-row">
+          <button className="touch-btn spw" {...bindHold({ fireSpw: true }, { fireSpw: false })}>
+            SPW
+          </button>
           <button className="touch-btn primary" {...bindHold({ fireGun: true }, { fireGun: false })}>
             GUN
           </button>
