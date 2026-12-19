@@ -18,8 +18,8 @@ export const AIRCRAFT_SPECS: Record<AircraftSpec['id'], AircraftSpec> = {
     rollRate: 2.85,
     yawRate: 0.9,
     maxHp: 110,
-    maxMissiles: 8,
-    missileReloadSec: 3.4,
+    maxMissiles: 160,
+    missileReloadSec: 1.8,
     gunCooldownSec: 0.085,
   },
   raptorX: {
@@ -39,8 +39,8 @@ export const AIRCRAFT_SPECS: Record<AircraftSpec['id'], AircraftSpec> = {
     rollRate: 3.05,
     yawRate: 0.95,
     maxHp: 105,
-    maxMissiles: 8,
-    missileReloadSec: 3.7,
+    maxMissiles: 160,
+    missileReloadSec: 2.0,
     gunCooldownSec: 0.075,
   },
 };

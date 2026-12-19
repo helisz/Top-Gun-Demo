@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { AircraftSpec } from '../../core/types';
-import { createProceduralJet, type JetVisual } from './proceduralJet';
+import { createAfterburnerRig } from './afterburner';
+import type { JetVisual } from './proceduralJet';
 
 export interface ModelManifestEntry {
   url: string;
@@ -149,7 +150,7 @@ async function loadNormalizedGltf(entry: ModelManifestEntry): Promise<THREE.Grou
 export async function loadJetModelWithFallback(
   spec: AircraftSpec,
   manifestEntry?: ModelManifestEntry,
-  isAce = false
+  _isAce = false
 ): Promise<JetVisual | null> {
   const entry = manifestEntry ?? AIRCRAFT_MODEL_MANIFEST[spec.id];
   if (!entry?.url) return null;
@@ -158,21 +159,22 @@ export async function loadJetModelWithFallback(
     const template = await loadNormalizedGltf(entry);
     const cloned = template.clone(true);
 
-    const fallbackBurners = createProceduralJet(spec, isAce);
+    const rig = createAfterburnerRig(spec.id === 'long20' ? 'amber' : 'cyan');
     const root = new THREE.Group();
     root.add(cloned);
 
-    // Position afterburner cones cleanly at the rear of the normalized jet
-    const burnerLen = (entry.targetLength ?? 19.5) * 0.45;
-    fallbackBurners.burnerLeft.position.set(-0.72, -0.1, burnerLen);
-    fallbackBurners.burnerRight.position.set(0.72, -0.1, burnerLen);
-    root.add(fallbackBurners.burnerLeft);
-    root.add(fallbackBurners.burnerRight);
+    // Position afterburner plumes cleanly at the rear twin nozzles of the normalized jet
+    const nozzleZ = (entry.targetLength ?? 19.5) * 0.48;
+    rig.left.position.set(-0.74, -0.05, nozzleZ);
+    rig.right.position.set(0.74, -0.05, nozzleZ);
+    root.add(rig.left);
+    root.add(rig.right);
 
     return {
       root,
-      burnerLeft: fallbackBurners.burnerLeft,
-      burnerRight: fallbackBurners.burnerRight,
+      burnerLeft: rig.left,
+      burnerRight: rig.right,
+      updateBurner: rig.update,
     };
   } catch (err) {
     console.warn(`[gltfLoader] Failed to load ${entry.url}, using procedural fallback.`, err);

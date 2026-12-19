@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { AircraftSpec } from '../../core/types';
+import { createAfterburnerRig } from './afterburner';
 
 export interface JetVisual {
   root: THREE.Group;
-  burnerLeft: THREE.Mesh;
-  burnerRight: THREE.Mesh;
+  burnerLeft: THREE.Group;
+  burnerRight: THREE.Group;
+  updateBurner: (timeSec: number, throttle: number, afterburner: boolean) => void;
 }
 
 export function createProceduralJet(spec: AircraftSpec, isAce = false): JetVisual {
@@ -182,23 +184,17 @@ export function createProceduralJet(spec: AircraftSpec, isAce = false): JetVisua
   nozR.position.set(0.68, 0, 6.4);
   root.add(nozR);
 
-  // Glowing afterburner cones
-  const burnerGeo = new THREE.ConeGeometry(0.38, 3.8, 10);
-  burnerGeo.rotateX(Math.PI / 2);
-  burnerGeo.translate(0, 0, 1.9);
-  const burnerMat = new THREE.MeshBasicMaterial({
-    color: spec.id === 'long20' ? 0xffb347 : 0x5cc8ff,
-    transparent: true,
-    opacity: 0.85,
-  });
+  // Multi-layered GLSL Mach-diamond afterburner plumes
+  const rig = createAfterburnerRig(spec.id === 'long20' ? 'amber' : 'cyan');
+  rig.left.position.set(-0.68, 0, 7.0);
+  rig.right.position.set(0.68, 0, 7.0);
+  root.add(rig.left);
+  root.add(rig.right);
 
-  const burnerLeft = new THREE.Mesh(burnerGeo, burnerMat);
-  burnerLeft.position.set(-0.68, 0, 6.9);
-  root.add(burnerLeft);
-
-  const burnerRight = new THREE.Mesh(burnerGeo, burnerMat);
-  burnerRight.position.set(0.68, 0, 6.9);
-  root.add(burnerRight);
-
-  return { root, burnerLeft, burnerRight };
+  return {
+    root,
+    burnerLeft: rig.left,
+    burnerRight: rig.right,
+    updateBurner: rig.update,
+  };
 }

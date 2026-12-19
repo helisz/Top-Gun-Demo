@@ -53,6 +53,8 @@ export class GameEngine {
   private loop = new FixedTimestepLoop(60, 0.05);
 
   private jetVisuals = new Map<string, JetVisual>();
+  private prevPos = new Map<string, THREE.Vector3>();
+  private prevQuat = new Map<string, THREE.Quaternion>();
   private shipVisuals = new Map<string, THREE.Group>();
   private bulletMeshes = new Map<number, THREE.Mesh>();
   private missileMeshes = new Map<number, THREE.Mesh>();
@@ -73,6 +75,10 @@ export class GameEngine {
 
   private camPos = new THREE.Vector3(0, 540, 1020);
   private camLook = new THREE.Vector3(0, 520, 940);
+  private camDist = 14.0;
+  private camHeight = 2.9;
+  private playerRenderPos = new THREE.Vector3();
+  private playerRenderQuat = new THREE.Quaternion();
   private cameraMode: CameraMode = 'chase';
   private shakeIntensity = 0;
   private lastPhase = 'menu';
@@ -218,10 +224,15 @@ export class GameEngine {
   private rebuildWorldVisuals(): void {
     for (const v of this.jetVisuals.values()) this.scene.remove(v.root);
     this.jetVisuals.clear();
+    this.prevPos.clear();
+    this.prevQuat.clear();
     for (const s of this.shipVisuals.values()) this.scene.remove(s);
     this.shipVisuals.clear();
 
     for (const a of this.sim.aircrafts) {
+      this.prevPos.set(a.id, new THREE.Vector3(a.position.x, a.position.y, a.position.z));
+      this.prevQuat.set(a.id, new THREE.Quaternion(a.orientation.x, a.orientation.y, a.orientation.z, a.orientation.w));
+
       const spec = AIRCRAFT_SPECS[a.specId];
       const visual = createProceduralJet(spec, a.isAce);
       visual.root.position.set(a.position.x, a.position.y, a.position.z);
@@ -234,8 +245,8 @@ export class GameEngine {
         if (!glbVisual || this.disposed) return;
         const current = this.jetVisuals.get(a.id);
         if (current !== visual) return; // replaced by newer mission rebuild
-        glbVisual.root.position.set(a.position.x, a.position.y, a.position.z);
-        glbVisual.root.quaternion.set(a.orientation.x, a.orientation.y, a.orientation.z, a.orientation.w);
+        glbVisual.root.position.copy(current.root.position);
+        glbVisual.root.quaternion.copy(current.root.quaternion);
         glbVisual.root.visible = current.root.visible;
         this.scene.remove(current.root);
         this.scene.add(glbVisual.root);
@@ -300,6 +311,21 @@ export class GameEngine {
     const control = this.input.poll(rawDt);
 
     this.loop.advance(rawDt, (dt) => {
+      for (const a of this.sim.aircrafts) {
+        let pp = this.prevPos.get(a.id);
+        if (!pp) {
+          pp = new THREE.Vector3();
+          this.prevPos.set(a.id, pp);
+        }
+        pp.set(a.position.x, a.position.y, a.position.z);
+
+        let pq = this.prevQuat.get(a.id);
+        if (!pq) {
+          pq = new THREE.Quaternion();
+          this.prevQuat.set(a.id, pq);
+        }
+        pq.set(a.orientation.x, a.orientation.y, a.orientation.z, a.orientation.w);
+      }
       this.sim.step(control, dt);
       this.processSimEvents();
     });
@@ -309,8 +335,10 @@ export class GameEngine {
     }
     this.lastPhase = this.sim.phase;
 
-    this.env.update(now * 0.001);
-    this.syncVisuals(rawDt);
+    const timeSec = now * 0.001;
+    const alpha = this.loop.alpha;
+    this.env.update(timeSec);
+    this.syncVisuals(rawDt, timeSec, alpha);
     this.updateCamera(rawDt);
     this.vfx.update(rawDt);
     this.postFx.render();
@@ -370,10 +398,13 @@ export class GameEngine {
     }
   }
 
-  private syncVisuals(dt: number): void {
+  private syncVisuals(dt: number, timeSec: number, alpha: number): void {
     this.trailTimer += dt;
     const emitTrail = this.trailTimer >= 0.06;
     if (emitTrail) this.trailTimer = 0;
+
+    const currPos = new THREE.Vector3();
+    const currQuat = new THREE.Quaternion();
 
     for (const a of this.sim.aircrafts) {
       const v = this.jetVisuals.get(a.id);
@@ -381,13 +412,21 @@ export class GameEngine {
       v.root.visible = a.alive;
       if (!a.alive) continue;
 
-      v.root.position.set(a.position.x, a.position.y, a.position.z);
-      v.root.quaternion.set(a.orientation.x, a.orientation.y, a.orientation.z, a.orientation.w);
+      currPos.set(a.position.x, a.position.y, a.position.z);
+      currQuat.set(a.orientation.x, a.orientation.y, a.orientation.z, a.orientation.w);
 
-      const flicker = 0.85 + Math.random() * 0.35;
-      const burnerScale = (a.afterburner ? 1.55 : 0.65 + a.throttleValue * 0.45) * flicker;
-      v.burnerLeft.scale.set(1, 1, burnerScale);
-      v.burnerRight.scale.set(1, 1, burnerScale);
+      const pp = this.prevPos.get(a.id) ?? currPos;
+      const pq = this.prevQuat.get(a.id) ?? currQuat;
+
+      v.root.position.lerpVectors(pp, currPos, alpha);
+      v.root.quaternion.slerpQuaternions(pq, currQuat, alpha);
+
+      if (a.isPlayer) {
+        this.playerRenderPos.copy(v.root.position);
+        this.playerRenderQuat.copy(v.root.quaternion);
+      }
+
+      v.updateBurner(timeSec, a.throttleValue, a.afterburner);
     }
 
     for (const s of this.sim.surfaceTargets) {
@@ -442,41 +481,41 @@ export class GameEngine {
 
   private updateCamera(dt: number): void {
     const player = this.sim.getPlayer();
-    const pPos = new THREE.Vector3(player.position.x, player.position.y, player.position.z);
-    const pQuat = new THREE.Quaternion(
-      player.orientation.x,
-      player.orientation.y,
-      player.orientation.z,
-      player.orientation.w
-    );
+    const pPos = this.playerRenderPos;
+    const pQuat = this.playerRenderQuat;
 
-    let desiredPos: THREE.Vector3;
-    let desiredLook: THREE.Vector3;
     let desiredUp = new THREE.Vector3(0, 1, 0);
 
     const playerVisual = this.jetVisuals.get('player');
     if (playerVisual) {
       playerVisual.root.visible =
-        this.sim.getPlayer().alive &&
-        (this.sim.phase !== 'playing' || this.cameraMode === 'chase');
+        player.alive && (this.sim.phase !== 'playing' || this.cameraMode === 'chase');
     }
 
     if (this.sim.phase === 'menu') {
       const orbitOffset = new THREE.Vector3(24, 9, 28).applyQuaternion(pQuat);
-      desiredPos = pPos.clone().add(orbitOffset);
-      desiredLook = pPos.clone();
+      this.camPos.copy(pPos).add(orbitOffset);
+      this.camLook.copy(pPos);
+      this.camera.up.lerp(desiredUp, 1 - Math.exp(-5.0 * dt)).normalize();
     } else if (this.cameraMode === 'cockpit') {
       const cockpitOffset = new THREE.Vector3(0, 1.2, -5.6).applyQuaternion(pQuat);
-      desiredPos = pPos.clone().add(cockpitOffset);
+      this.camPos.copy(pPos).add(cockpitOffset);
       const lookOffset = new THREE.Vector3(0, 1.0, -120).applyQuaternion(pQuat);
-      desiredLook = pPos.clone().add(lookOffset);
+      this.camLook.copy(pPos).add(lookOffset);
       desiredUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat).normalize();
+      this.camera.up.copy(desiredUp);
     } else {
-      // Closer dramatic Ace Combat-style third-person chase camera
-      const chaseOffset = new THREE.Vector3(0, 2.9, player.afterburner ? 16.5 : 14.0).applyQuaternion(pQuat);
-      desiredPos = pPos.clone().add(chaseOffset);
+      // Smooth local-frame chase camera (ZERO forward/backward jitter!)
+      const targetDist = player.afterburner ? 16.5 : 14.0;
+      const targetHeight = player.highG ? 2.6 : 2.9;
+      const offsetAlpha = 1 - Math.exp(-5.0 * dt);
+      this.camDist += (targetDist - this.camDist) * offsetAlpha;
+      this.camHeight += (targetHeight - this.camHeight) * offsetAlpha;
+
+      const chaseOffset = new THREE.Vector3(0, this.camHeight, this.camDist).applyQuaternion(pQuat);
+      this.camPos.copy(pPos).add(chaseOffset);
       const lookOffset = new THREE.Vector3(0, 2.2, -55).applyQuaternion(pQuat);
-      desiredLook = pPos.clone().add(lookOffset);
+      this.camLook.copy(pPos).add(lookOffset);
 
       const jetUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat);
       if (this.sim.controlMode === 'novice') {
@@ -484,12 +523,8 @@ export class GameEngine {
       } else {
         desiredUp = jetUp.lerp(new THREE.Vector3(0, 1, 0), 0.25).normalize();
       }
+      this.camera.up.lerp(desiredUp, 1 - Math.exp(-6.0 * dt)).normalize();
     }
-
-    const posAlpha = this.cameraMode === 'cockpit' && this.sim.phase === 'playing' ? 1 : 1 - Math.exp(-7.0 * dt);
-    const lookAlpha = this.cameraMode === 'cockpit' && this.sim.phase === 'playing' ? 1 : 1 - Math.exp(-10.0 * dt);
-    this.camPos.lerp(desiredPos, posAlpha);
-    this.camLook.lerp(desiredLook, lookAlpha);
 
     let shakeX = 0;
     let shakeY = 0;
@@ -500,11 +535,6 @@ export class GameEngine {
     }
 
     this.camera.position.set(this.camPos.x + shakeX, Math.max(8, this.camPos.y + shakeY), this.camPos.z);
-    if (this.cameraMode === 'cockpit' && this.sim.phase === 'playing') {
-      this.camera.up.copy(desiredUp);
-    } else {
-      this.camera.up.lerp(desiredUp, 1 - Math.exp(-5.0 * dt)).normalize();
-    }
     this.camera.lookAt(this.camLook);
 
     const targetFov = player.afterburner ? 73 : player.highG ? 60 : 63;

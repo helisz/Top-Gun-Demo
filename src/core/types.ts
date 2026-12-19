@@ -235,7 +235,7 @@ export const SPW_SPECS: Record<
   qaam: {
     name: 'QAAM',
     label: 'Quick-Maneuver AAM',
-    maxAmmo: 4,
+    maxAmmo: 80,
     cooldownSec: 4.5,
     speed: 475,
     turnRate: 3.65,
@@ -245,7 +245,7 @@ export const SPW_SPECS: Record<
   agm: {
     name: 'AGM',
     label: 'Anti-Ship / Ground',
-    maxAmmo: 6,
+    maxAmmo: 120,
     cooldownSec: 3.2,
     speed: 390,
     turnRate: 2.2,
