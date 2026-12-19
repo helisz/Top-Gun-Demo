@@ -130,7 +130,7 @@ export class GameEngine {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(this.baseFov, width / height, 1.5, 16000);
 
-    this.env = createPacificEnvironment(this.scene, this.sim.timeOfDay);
+    this.env = createPacificEnvironment(this.scene, this.sim.timeOfDay, this.renderer);
     this.vfx = new VfxPool(this.scene);
 
     const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -659,6 +659,7 @@ export class GameEngine {
     this.input.detach();
     this.audio.dispose();
     this.vfx.dispose();
+    this.env.dispose();
     this.postFx.dispose();
     this.bulletGeo.dispose();
     this.bulletMatPlayer.dispose();

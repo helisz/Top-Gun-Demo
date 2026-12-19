@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import {
   BloomEffect,
+  BrightnessContrastEffect,
   EffectComposer,
   EffectPass,
+  HueSaturationEffect,
   RenderPass,
+  SMAAEffect,
+  SMAAPreset,
   ToneMappingEffect,
   ToneMappingMode,
   VignetteEffect,
@@ -39,11 +43,16 @@ export class PostFxPipeline {
     const height = this.renderer.domElement.clientHeight || window.innerHeight;
 
     if (tier === 'low') {
+      // Direct WebGL render uses renderer-level ACES tone mapping
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.08;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
       this.composer = null;
       return;
     }
 
+    // Composer owns tone mapping — disable renderer toneMapping to prevent double-darkening
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tier === 'high' ? 2 : 1.5));
 
     try {
@@ -55,24 +64,31 @@ export class PostFxPipeline {
       if (tier === 'high') {
         const n8ao = new N8AOPostPass(this.scene, this.camera, width, height);
         n8ao.configuration.aoRadius = 4.0;
-        n8ao.configuration.intensity = 1.1;
+        n8ao.configuration.intensity = 1.05;
         n8ao.configuration.halfRes = true;
         composer.addPass(n8ao);
       }
 
+      const smaa = new SMAAEffect({
+        preset: tier === 'high' ? SMAAPreset.HIGH : SMAAPreset.MEDIUM,
+      });
       const bloom = new BloomEffect({
         mipmapBlur: true,
-        luminanceThreshold: 0.92,
-        intensity: 0.45,
+        luminanceThreshold: 0.85,
+        intensity: 0.52,
       });
       const toneMapping = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-      const vignette = new VignetteEffect({ offset: 0.34, darkness: 0.36 });
+      const grade = new BrightnessContrastEffect({ brightness: 0.02, contrast: 0.06 });
+      const sat = new HueSaturationEffect({ saturation: 0.08 });
+      const vignette = new VignetteEffect({ offset: 0.36, darkness: 0.3 });
 
-      composer.addPass(new EffectPass(this.camera, bloom, toneMapping, vignette));
+      composer.addPass(new EffectPass(this.camera, smaa, bloom, grade, sat, toneMapping, vignette));
       composer.setSize(width, height);
       this.composer = composer;
     } catch {
       // Safe fallback to direct WebGL rendering if postfx fails on a constrained GPU
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.08;
       this.composer = null;
     }
   }
