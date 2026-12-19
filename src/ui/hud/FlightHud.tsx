@@ -5,6 +5,7 @@ import type { EngineUiPayload } from '../../engine/GameEngine';
 
 interface FlightHudProps {
   ui: EngineUiPayload;
+  uiScale: number;
   onTogglePause: () => void;
 }
 
@@ -14,7 +15,7 @@ function formatTime(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
+export const FlightHud: React.FC<FlightHudProps> = ({ ui, uiScale, onTogglePause }) => {
   const { snapshot, markers, leadPip, fps } = ui;
   const { player } = snapshot;
 
@@ -23,7 +24,10 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
   const lowHull = player.hp / player.maxHp < 0.32;
 
   return (
-    <div className="hud-root">
+    <div
+      className="hud-root"
+      style={{ ['--ui-scale' as string]: uiScale } as React.CSSProperties}
+    >
       {/* Subtle G-force / Afterburner / Low-Hull Screen Edge FX */}
       <div
         className={`hud-vignette ${player.afterburner ? 'ab' : ''} ${lowHull ? 'danger' : ''}`}
@@ -197,44 +201,55 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
         </div>
       )}
 
-      {/* Bottom Right Weapons & Hull */}
+      {/* Bottom Right Weapons & Hull (Single Horizontal Green-Bordered Row) */}
       <div className="hud-bottom-right">
-        <div className="weapon-row">
-          <span className="label">MSL [F]</span>
-          <span className={`value ${player.missileReady ? 'ready' : ''}`}>
-            {player.missiles}/{player.maxMissiles}
-          </span>
+        <div className="hud-stat-cell">
+          <div className="weapon-row">
+            <span className="label">MSL</span>
+            <span className={`value ${player.missileReady ? 'ready' : ''}`}>
+              {player.missiles}/{player.maxMissiles}
+            </span>
+          </div>
+          <div className="bar">
+            <div className="bar-fill msl" style={{ width: `${Math.round(player.missileReloadPct * 100)}%` }} />
+          </div>
         </div>
-        <div className="bar">
-          <div className="bar-fill msl" style={{ width: `${Math.round(player.missileReloadPct * 100)}%` }} />
+        <div className="hud-stat-divider" />
+        <div className="hud-stat-cell">
+          <div className="weapon-row">
+            <span className="label">{SPW_SPECS[player.spwType].name}</span>
+            <span className={`value ${player.spwReady ? 'ready' : ''}`}>
+              {player.spwAmmo}/{player.maxSpwAmmo}
+            </span>
+          </div>
+          <div className="bar">
+            <div className="bar-fill spw" style={{ width: `${Math.round(player.spwCooldownPct * 100)}%` }} />
+          </div>
         </div>
-        <div className="weapon-row" style={{ marginTop: 6 }}>
-          <span className="label">{SPW_SPECS[player.spwType].name} [G]</span>
-          <span className={`value ${player.spwReady ? 'ready' : ''}`}>
-            {player.spwAmmo}/{player.maxSpwAmmo}
-          </span>
+        <div className="hud-stat-divider" />
+        <div className="hud-stat-cell">
+          <div className="weapon-row">
+            <span className="label">FLR</span>
+            <span className={`value ${player.flareReady ? 'ready' : ''}`}>
+              {player.flares}/{player.maxFlares}
+            </span>
+          </div>
+          <div className="bar">
+            <div className="bar-fill flr" style={{ width: `${Math.round(player.flareCooldownPct * 100)}%` }} />
+          </div>
         </div>
-        <div className="bar">
-          <div className="bar-fill spw" style={{ width: `${Math.round(player.spwCooldownPct * 100)}%` }} />
-        </div>
-        <div className="weapon-row" style={{ marginTop: 6 }}>
-          <span className="label">FLR [X]</span>
-          <span className={`value ${player.flareReady ? 'ready' : ''}`}>
-            {player.flares}/{player.maxFlares}
-          </span>
-        </div>
-        <div className="bar">
-          <div className="bar-fill flr" style={{ width: `${Math.round(player.flareCooldownPct * 100)}%` }} />
-        </div>
-        <div className="weapon-row" style={{ marginTop: 6 }}>
-          <span className="label">HULL</span>
-          <span className="value">{player.hp}%</span>
-        </div>
-        <div className="bar">
-          <div
-            className={`bar-fill ${player.hp < 35 ? 'danger' : 'hull'}`}
-            style={{ width: `${Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100))}%` }}
-          />
+        <div className="hud-stat-divider" />
+        <div className="hud-stat-cell">
+          <div className="weapon-row">
+            <span className="label">HP</span>
+            <span className={`value ${player.hp < 35 ? 'danger-txt' : ''}`}>{player.hp}%</span>
+          </div>
+          <div className="bar">
+            <div
+              className={`bar-fill ${player.hp < 35 ? 'danger' : 'hull'}`}
+              style={{ width: `${Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100))}%` }}
+            />
+          </div>
         </div>
       </div>
     </div>

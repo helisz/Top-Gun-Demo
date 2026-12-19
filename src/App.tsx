@@ -28,6 +28,7 @@ export function App() {
   const [selectedSpw, setSelectedSpw] = useState<SpwType>(initialSave.prefs.spw ?? 'qaam');
   const [muted, setMuted] = useState(false);
   const [sensitivity, setSensitivity] = useState(initialSave.prefs.sensitivity ?? 0.85);
+  const [uiScale, setUiScale] = useState(initialSave.prefs.uiScale ?? 0.9);
   const [invertPitch, setInvertPitch] = useState(initialSave.prefs.invertPitch ?? false);
   const [mouseSteering, setMouseSteering] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -115,6 +116,12 @@ export function App() {
     engineRef.current?.setSensitivity(clamped);
   }, []);
 
+  const handleUiScaleChange = useCallback((value: number) => {
+    const clamped = Math.max(0.7, Math.min(1.3, value));
+    setUiScale(clamped);
+    savePrefs({ uiScale: clamped });
+  }, []);
+
   const handleToggleInvertPitch = useCallback(() => {
     setInvertPitch((prev) => {
       const next = !prev;
@@ -182,6 +189,7 @@ export function App() {
       {ui && phase === 'playing' && (
         <FlightHud
           ui={ui}
+          uiScale={uiScale}
           onTogglePause={() => engineRef.current?.togglePause()}
         />
       )}
@@ -191,116 +199,134 @@ export function App() {
       )}
 
       {phase === 'menu' && (
-        <div className="overlay">
-          <div className="panel menu-panel">
-            <div className="eyebrow">SECTOR 04 // 2032 FICTIONAL PACIFIC CONFLICT</div>
-            <h1 className="title">PACIFIC SKIES</h1>
-            <p className="subtitle">TOP GUN DEMO — AIR COMBAT</p>
+        <div className="overlay" style={{ ['--ui-scale' as string]: uiScale } as React.CSSProperties}>
+          <div className="overlay-inner">
+            <div className="panel menu-panel">
+              <div className="eyebrow">SECTOR 04 // 2032 FICTIONAL PACIFIC CONFLICT</div>
+              <h1 className="title">PACIFIC SKIES</h1>
+              <p className="subtitle">TOP GUN DEMO — AIR COMBAT</p>
 
-            <div className="section-label">SELECT OPERATION</div>
-            <div className="mission-grid">
-              {MISSIONS.map((m) => {
-                const best = saveData.bestRanks[m.id];
-                return (
-                  <button
-                    key={m.id}
-                    className={`mission-card ${selectedMissionId === m.id ? 'active' : ''}`}
-                    onClick={() => setSelectedMissionId(m.id)}
-                  >
-                    <div className="mission-top">
-                      <span>{m.code}</span>
-                      {best && <span className={`rank-pill r-${best}`}>{best}</span>}
-                    </div>
-                    <div className="mission-title">{m.title}</div>
-                    <div className="mission-meta">{m.type.toUpperCase()} · {m.timeOfDay.toUpperCase()}</div>
-                  </button>
-                );
-              })}
-            </div>
+              <div className="section-label">SELECT OPERATION</div>
+              <div className="mission-grid">
+                {MISSIONS.map((m) => {
+                  const best = saveData.bestRanks[m.id];
+                  return (
+                    <button
+                      key={m.id}
+                      className={`mission-card ${selectedMissionId === m.id ? 'active' : ''}`}
+                      onClick={() => setSelectedMissionId(m.id)}
+                    >
+                      <div className="mission-top">
+                        <span>{m.code}</span>
+                        {best && <span className={`rank-pill r-${best}`}>{best}</span>}
+                      </div>
+                      <div className="mission-title">{m.title}</div>
+                      <div className="mission-meta">{m.type.toUpperCase()} · {m.timeOfDay.toUpperCase()}</div>
+                    </button>
+                  );
+                })}
+              </div>
 
-            <div className="section-label">FACTION / AIRCRAFT &amp; SPW LOADOUT</div>
-            <div className="choice-grid">
-              <button
-                className={`choice-card ${selectedFaction === 'cn' ? 'active cn' : ''}`}
-                onClick={() => setSelectedFaction('cn')}
-              >
-                <div className="choice-title">{AIRCRAFT_SPECS.long20.name}</div>
-                <div className="choice-sub">{AIRCRAFT_SPECS.long20.squadron}</div>
-                <div className="choice-meta">Fast Interceptor · Canard Delta</div>
-              </button>
-              <button
-                className={`choice-card ${selectedFaction === 'us' ? 'active us' : ''}`}
-                onClick={() => setSelectedFaction('us')}
-              >
-                <div className="choice-title">{AIRCRAFT_SPECS.raptorX.name}</div>
-                <div className="choice-sub">{AIRCRAFT_SPECS.raptorX.squadron}</div>
-                <div className="choice-meta">Agile Dogfighter · Rapid Cannon</div>
-              </button>
-            </div>
-
-            <div className="choice-grid" style={{ marginTop: 7 }}>
-              {(['qaam', 'agm'] as SpwType[]).map((spw) => (
+              <div className="section-label">FACTION / AIRCRAFT &amp; SPW LOADOUT</div>
+              <div className="choice-grid">
                 <button
-                  key={spw}
-                  className={`spw-card ${selectedSpw === spw ? 'active' : ''}`}
-                  onClick={() => setSelectedSpw(spw)}
+                  className={`choice-card ${selectedFaction === 'cn' ? 'active cn' : ''}`}
+                  onClick={() => setSelectedFaction('cn')}
                 >
-                  <strong>{SPW_SPECS[spw].name}</strong> ×{SPW_SPECS[spw].maxAmmo}
-                  <span>{SPW_SPECS[spw].desc}</span>
+                  <div className="choice-title">{AIRCRAFT_SPECS.long20.name}</div>
+                  <div className="choice-sub">{AIRCRAFT_SPECS.long20.squadron}</div>
+                  <div className="choice-meta">Fast Interceptor · Canard Delta</div>
                 </button>
-              ))}
-            </div>
+                <button
+                  className={`choice-card ${selectedFaction === 'us' ? 'active us' : ''}`}
+                  onClick={() => setSelectedFaction('us')}
+                >
+                  <div className="choice-title">{AIRCRAFT_SPECS.raptorX.name}</div>
+                  <div className="choice-sub">{AIRCRAFT_SPECS.raptorX.squadron}</div>
+                  <div className="choice-meta">Agile Dogfighter · Rapid Cannon</div>
+                </button>
+              </div>
 
-            <div className="section-label">FLIGHT CONTROL MODE</div>
-            <div className="mode-row two-col">
-              <button
-                className={`mode-btn ${selectedMode === 'novice' ? 'active' : ''}`}
-                onClick={() => setSelectedMode('novice')}
-              >
-                Novice (Auto-level)
+              <div className="choice-grid" style={{ marginTop: 7 }}>
+                {(['qaam', 'agm'] as SpwType[]).map((spw) => (
+                  <button
+                    key={spw}
+                    className={`spw-card ${selectedSpw === spw ? 'active' : ''}`}
+                    onClick={() => setSelectedSpw(spw)}
+                  >
+                    <strong>{SPW_SPECS[spw].name}</strong> ×{SPW_SPECS[spw].maxAmmo}
+                    <span>{SPW_SPECS[spw].desc}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="section-label">FLIGHT CONTROL MODE</div>
+              <div className="mode-row two-col">
+                <button
+                  className={`mode-btn ${selectedMode === 'novice' ? 'active' : ''}`}
+                  onClick={() => setSelectedMode('novice')}
+                >
+                  Novice (Auto-level)
+                </button>
+                <button
+                  className={`mode-btn ${selectedMode === 'expert' ? 'active' : ''}`}
+                  onClick={() => setSelectedMode('expert')}
+                >
+                  Expert (Full 6DOF)
+                </button>
+              </div>
+
+              <button className="launch-btn" onClick={() => handleStart()}>
+                LAUNCH SORTIE
               </button>
-              <button
-                className={`mode-btn ${selectedMode === 'expert' ? 'active' : ''}`}
-                onClick={() => setSelectedMode('expert')}
-              >
-                Expert (Full 6DOF)
-              </button>
-            </div>
 
-            <button className="launch-btn" onClick={() => handleStart()}>
-              LAUNCH SORTIE
-            </button>
-
-            <div className="controls-hint">
-              <span><strong>Keys:</strong> WASD Steer · Shift AB · C Brake (+Turn High-G) · Space Gun · F MSL · G SPW · X Flare · V View · T Target · P Pause</span>
-              <span><strong>Settings:</strong> Invert Y, Sensitivity, Lighting, Graphics &amp; Fullscreen inside Pause Menu</span>
+              <div className="controls-hint">
+                <span><strong>Keys:</strong> WASD Steer · Shift AB · C Brake (+Turn High-G) · Space Gun · F MSL · G SPW · X Flare · V View · T Target · P Pause</span>
+                <span><strong>Settings:</strong> UI Scale, Invert Y, Sensitivity, Lighting, Graphics &amp; Fullscreen inside Pause Menu</span>
+              </div>
             </div>
+            <div className="menu-version">{__BUILD_VERSION__}</div>
           </div>
-          <div className="menu-version">{__BUILD_VERSION__}</div>
         </div>
       )}
 
       {phase === 'paused' && ui && (
-        <div className="overlay">
-          <div className="panel pause-panel">
-            <h2>MISSION PAUSED</h2>
+        <div className="overlay" style={{ ['--ui-scale' as string]: uiScale } as React.CSSProperties}>
+          <div className="overlay-inner">
+            <div className="panel pause-panel">
+              <h2>MISSION PAUSED</h2>
 
-            <div className="settings-group">
-              <div className="slider-row">
-                <label htmlFor="sens-slider">CONTROL SENSITIVITY</label>
-                <span>{sensitivity.toFixed(2)}x</span>
+              <div className="settings-group">
+                <div className="slider-row">
+                  <label htmlFor="sens-slider">CONTROL SENSITIVITY</label>
+                  <span>{sensitivity.toFixed(2)}x</span>
+                </div>
+                <input
+                  id="sens-slider"
+                  className="hud-slider"
+                  type="range"
+                  min={0.3}
+                  max={2.0}
+                  step={0.05}
+                  value={sensitivity}
+                  onChange={(e) => handleSensitivityChange(Number(e.target.value))}
+                />
+
+                <div className="slider-row" style={{ marginTop: 10 }}>
+                  <label htmlFor="uiscale-slider">UI SCALE</label>
+                  <span>{Math.round(uiScale * 100)}%</span>
+                </div>
+                <input
+                  id="uiscale-slider"
+                  className="hud-slider"
+                  type="range"
+                  min={0.7}
+                  max={1.3}
+                  step={0.05}
+                  value={uiScale}
+                  onChange={(e) => handleUiScaleChange(Number(e.target.value))}
+                />
               </div>
-              <input
-                id="sens-slider"
-                className="hud-slider"
-                type="range"
-                min={0.3}
-                max={2.0}
-                step={0.05}
-                value={sensitivity}
-                onChange={(e) => handleSensitivityChange(Number(e.target.value))}
-              />
-            </div>
 
             <div className="settings-grid">
               <button
@@ -351,36 +377,39 @@ export function App() {
               </button>
             </div>
           </div>
+          </div>
         </div>
       )}
 
       {ui && (phase === 'victory' || phase === 'defeat') && (
-        <div className="overlay">
-          <div className="panel small-panel">
-            <div className={`result-tag ${phase}`}>
-              {phase === 'victory' ? 'MISSION ACCOMPLISHED' : 'SIGNAL LOST'}
-            </div>
-            <h2>{phase === 'victory' ? ui.snapshot.missionTitle : 'AIRCRAFT DESTROYED'}</h2>
-            {currentRank && (
-              <div className={`rank-badge r-${currentRank}`}>RANK {currentRank}</div>
-            )}
-            <div className="result-stats">
-              <div><span>TARGETS</span><strong>{ui.snapshot.kills}/{ui.snapshot.totalTargets}</strong></div>
-              <div><span>SCORE</span><strong>{ui.snapshot.score}</strong></div>
-              <div><span>TIME</span><strong>{Math.round(ui.snapshot.timeElapsed)}s</strong></div>
-            </div>
-            <div className="mode-row" style={{ marginTop: 14 }}>
-              {phase === 'victory' && nextMission && (
-                <button className="launch-btn" style={{ marginTop: 0 }} onClick={() => handleStart(nextMission.id)}>
-                  NEXT: {nextMission.code} {nextMission.title}
-                </button>
+        <div className="overlay" style={{ ['--ui-scale' as string]: uiScale } as React.CSSProperties}>
+          <div className="overlay-inner">
+            <div className="panel small-panel">
+              <div className={`result-tag ${phase}`}>
+                {phase === 'victory' ? 'MISSION ACCOMPLISHED' : 'SIGNAL LOST'}
+              </div>
+              <h2>{phase === 'victory' ? ui.snapshot.missionTitle : 'AIRCRAFT DESTROYED'}</h2>
+              {currentRank && (
+                <div className={`rank-badge r-${currentRank}`}>RANK {currentRank}</div>
               )}
-              <button className={phase === 'victory' && nextMission ? 'mode-btn' : 'launch-btn'} style={{ marginTop: 0 }} onClick={() => handleStart()}>
-                FLY AGAIN
-              </button>
-              <button className="mode-btn" onClick={() => engineRef.current?.returnToMenu()}>
-                RETURN TO HANGAR
-              </button>
+              <div className="result-stats">
+                <div><span>TARGETS</span><strong>{ui.snapshot.kills}/{ui.snapshot.totalTargets}</strong></div>
+                <div><span>SCORE</span><strong>{ui.snapshot.score}</strong></div>
+                <div><span>TIME</span><strong>{Math.round(ui.snapshot.timeElapsed)}s</strong></div>
+              </div>
+              <div className="mode-row" style={{ marginTop: 14 }}>
+                {phase === 'victory' && nextMission && (
+                  <button className="launch-btn" style={{ marginTop: 0 }} onClick={() => handleStart(nextMission.id)}>
+                    NEXT: {nextMission.code} {nextMission.title}
+                  </button>
+                )}
+                <button className={phase === 'victory' && nextMission ? 'mode-btn' : 'launch-btn'} style={{ marginTop: 0 }} onClick={() => handleStart()}>
+                  FLY AGAIN
+                </button>
+                <button className="mode-btn" onClick={() => engineRef.current?.returnToMenu()}>
+                  RETURN TO HANGAR
+                </button>
+              </div>
             </div>
           </div>
         </div>

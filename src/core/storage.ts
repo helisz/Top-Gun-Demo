@@ -9,6 +9,7 @@ export interface SaveData {
     controlMode?: ControlMode;
     spw?: SpwType;
     sensitivity?: number;
+    uiScale?: number;
     invertPitch?: boolean;
     timeOfDay?: TimeOfDay;
   };

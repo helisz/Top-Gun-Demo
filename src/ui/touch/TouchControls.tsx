@@ -15,10 +15,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ onChange }) => {
 
     const manager = nipplejs.create({
       zone: el,
-      mode: 'static',
-      position: { left: '50%', top: '50%' },
-      color: 'rgba(110, 231, 183, 0.75)',
-      size: 112,
+      mode: 'dynamic',
+      color: 'rgba(94, 242, 182, 0.72)',
+      size: 108,
+      restOpacity: 0,
+      fadeTime: 160,
     });
 
     manager.on('move', (_evt, data) => {
