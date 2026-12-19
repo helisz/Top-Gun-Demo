@@ -472,9 +472,10 @@ export class GameEngine {
       desiredLook = pPos.clone().add(lookOffset);
       desiredUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat).normalize();
     } else {
-      const chaseOffset = new THREE.Vector3(0, 6.4, player.afterburner ? 31 : 27).applyQuaternion(pQuat);
+      // Ace Combat-style closer, slightly lower dramatic chase camera
+      const chaseOffset = new THREE.Vector3(0, 3.6, player.afterburner ? 22 : 18.5).applyQuaternion(pQuat);
       desiredPos = pPos.clone().add(chaseOffset);
-      const lookOffset = new THREE.Vector3(0, 1.8, -58).applyQuaternion(pQuat);
+      const lookOffset = new THREE.Vector3(0, 2.6, -65).applyQuaternion(pQuat);
       desiredLook = pPos.clone().add(lookOffset);
 
       const jetUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat);

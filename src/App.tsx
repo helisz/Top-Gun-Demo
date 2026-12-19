@@ -8,10 +8,13 @@ import { SPW_SPECS } from './core/types';
 import { GameEngine, type EngineUiPayload } from './engine/GameEngine';
 import type { QualityTier } from './engine/postfx/PostFxPipeline';
 import { FlightHud } from './ui/hud/FlightHud';
+import { OptionsPanel } from './ui/menus/OptionsPanel';
 import { TouchControls } from './ui/touch/TouchControls';
 
 const QUALITY_ORDER: QualityTier[] = ['low', 'medium', 'high'];
 const TIME_ORDER: TimeOfDay[] = ['day', 'sunset', 'night'];
+
+type MenuScreen = 'title' | 'mission' | 'hangar' | 'options';
 
 export function App() {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -22,6 +25,9 @@ export function App() {
   const [saveData, setSaveData] = useState<SaveData>(initialSave);
 
   const [ui, setUi] = useState<EngineUiPayload | null>(null);
+  const [menuScreen, setMenuScreen] = useState<MenuScreen>('title');
+  const [pauseOptionsOpen, setPauseOptionsOpen] = useState(false);
+
   const [selectedFaction, setSelectedFaction] = useState<FactionId>(initialSave.prefs.faction ?? 'cn');
   const [selectedMode, setSelectedMode] = useState<ControlMode>(initialSave.prefs.controlMode ?? 'novice');
   const [selectedMissionId, setSelectedMissionId] = useState<string>(MISSIONS[0].id);
@@ -48,6 +54,7 @@ export function App() {
 
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape' || e.code === 'KeyP') {
+        setPauseOptionsOpen(false);
         engine.togglePause();
       } else if (e.code === 'KeyV') {
         engine.toggleCameraMode();
@@ -68,8 +75,9 @@ export function App() {
     };
   }, [initialSave.prefs.invertPitch, initialSave.prefs.sensitivity]);
 
-  // Persist victory rank once per sortie
   const phase = ui?.snapshot.phase ?? 'menu';
+
+  // Persist victory rank once per sortie
   useEffect(() => {
     if (!ui || phase !== 'victory') return;
     const key = `${ui.snapshot.missionId}-${ui.snapshot.score}-${Math.round(ui.snapshot.timeElapsed)}`;
@@ -90,12 +98,25 @@ export function App() {
     (missionOverride?: string) => {
       const mId = missionOverride ?? selectedMissionId;
       recordedVictoryRef.current = null;
+      setPauseOptionsOpen(false);
       savePrefs({ faction: selectedFaction, controlMode: selectedMode, spw: selectedSpw });
       setSelectedMissionId(mId);
       engineRef.current?.startGame(selectedFaction, selectedMode, mId, selectedSpw);
     },
     [selectedFaction, selectedMissionId, selectedMode, selectedSpw]
   );
+
+  const handleReturnToTitle = useCallback(() => {
+    setPauseOptionsOpen(false);
+    setMenuScreen('title');
+    engineRef.current?.returnToMenu();
+  }, []);
+
+  const handleReturnToMissionSelect = useCallback(() => {
+    setPauseOptionsOpen(false);
+    setMenuScreen('mission');
+    engineRef.current?.returnToMenu();
+  }, []);
 
   const handleTouchChange = useCallback((partial: Partial<TouchInputState>) => {
     engineRef.current?.setTouchInput(partial);
@@ -120,6 +141,15 @@ export function App() {
     const clamped = Math.max(0.7, Math.min(1.3, value));
     setUiScale(clamped);
     savePrefs({ uiScale: clamped });
+  }, []);
+
+  const handleToggleControlMode = useCallback(() => {
+    setSelectedMode((prev) => {
+      const next: ControlMode = prev === 'novice' ? 'expert' : 'novice';
+      savePrefs({ controlMode: next });
+      engineRef.current?.setControlMode(next);
+      return next;
+    });
   }, []);
 
   const handleToggleInvertPitch = useCallback(() => {
@@ -150,8 +180,7 @@ export function App() {
     const engine = engineRef.current;
     if (!engine || !ui) return;
     const idx = TIME_ORDER.indexOf(ui.snapshot.timeOfDay);
-    const next = TIME_ORDER[(idx + 1) % TIME_ORDER.length];
-    engine.setTimeOfDay(next);
+    engine.setTimeOfDay(TIME_ORDER[(idx + 1) % TIME_ORDER.length]);
   }, [ui]);
 
   const handleToggleFullscreen = useCallback(async () => {
@@ -176,11 +205,18 @@ export function App() {
         )
       : null;
 
+  const selectedMission = useMemo(
+    () => getMissionById(selectedMissionId),
+    [selectedMissionId]
+  );
+
   const nextMission = useMemo(() => {
     const idx = MISSIONS.findIndex((m) => m.id === (ui?.snapshot.missionId ?? selectedMissionId));
     if (idx < 0 || idx >= MISSIONS.length - 1) return null;
     return MISSIONS[idx + 1];
   }, [selectedMissionId, ui?.snapshot.missionId]);
+
+  const overlayStyle = { ['--ui-scale' as string]: uiScale } as React.CSSProperties;
 
   return (
     <div className="app-shell">
@@ -190,7 +226,10 @@ export function App() {
         <FlightHud
           ui={ui}
           uiScale={uiScale}
-          onTogglePause={() => engineRef.current?.togglePause()}
+          onTogglePause={() => {
+            setPauseOptionsOpen(false);
+            engineRef.current?.togglePause();
+          }}
         />
       )}
 
@@ -198,197 +237,235 @@ export function App() {
         <TouchControls onChange={handleTouchChange} />
       )}
 
+      {/* ===== MENU FLOW: Title -> Mission -> Hangar / Options ===== */}
       {phase === 'menu' && (
-        <div className="overlay" style={{ ['--ui-scale' as string]: uiScale } as React.CSSProperties}>
+        <div className={`overlay ${menuScreen === 'title' ? 'title-overlay' : ''}`} style={overlayStyle}>
           <div className="overlay-inner">
-            <div className="panel menu-panel">
-              <div className="eyebrow">SECTOR 04 // 2032 FICTIONAL PACIFIC CONFLICT</div>
-              <h1 className="title">PACIFIC SKIES</h1>
-              <p className="subtitle">TOP GUN DEMO — AIR COMBAT</p>
-
-              <div className="section-label">SELECT OPERATION</div>
-              <div className="mission-grid">
-                {MISSIONS.map((m) => {
-                  const best = saveData.bestRanks[m.id];
-                  return (
-                    <button
-                      key={m.id}
-                      className={`mission-card ${selectedMissionId === m.id ? 'active' : ''}`}
-                      onClick={() => setSelectedMissionId(m.id)}
-                    >
-                      <div className="mission-top">
-                        <span>{m.code}</span>
-                        {best && <span className={`rank-pill r-${best}`}>{best}</span>}
-                      </div>
-                      <div className="mission-title">{m.title}</div>
-                      <div className="mission-meta">{m.type.toUpperCase()} · {m.timeOfDay.toUpperCase()}</div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="section-label">FACTION / AIRCRAFT &amp; SPW LOADOUT</div>
-              <div className="choice-grid">
-                <button
-                  className={`choice-card ${selectedFaction === 'cn' ? 'active cn' : ''}`}
-                  onClick={() => setSelectedFaction('cn')}
-                >
-                  <div className="choice-title">{AIRCRAFT_SPECS.long20.name}</div>
-                  <div className="choice-sub">{AIRCRAFT_SPECS.long20.squadron}</div>
-                  <div className="choice-meta">Fast Interceptor · Canard Delta</div>
-                </button>
-                <button
-                  className={`choice-card ${selectedFaction === 'us' ? 'active us' : ''}`}
-                  onClick={() => setSelectedFaction('us')}
-                >
-                  <div className="choice-title">{AIRCRAFT_SPECS.raptorX.name}</div>
-                  <div className="choice-sub">{AIRCRAFT_SPECS.raptorX.squadron}</div>
-                  <div className="choice-meta">Agile Dogfighter · Rapid Cannon</div>
-                </button>
-              </div>
-
-              <div className="choice-grid" style={{ marginTop: 7 }}>
-                {(['qaam', 'agm'] as SpwType[]).map((spw) => (
-                  <button
-                    key={spw}
-                    className={`spw-card ${selectedSpw === spw ? 'active' : ''}`}
-                    onClick={() => setSelectedSpw(spw)}
-                  >
-                    <strong>{SPW_SPECS[spw].name}</strong> ×{SPW_SPECS[spw].maxAmmo}
-                    <span>{SPW_SPECS[spw].desc}</span>
+            {menuScreen === 'title' && (
+              <div className="title-screen">
+                <div className="eyebrow">SECTOR 04 // 2032 FICTIONAL PACIFIC CONFLICT</div>
+                <h1 className="title">PACIFIC SKIES</h1>
+                <p className="subtitle">TOP GUN DEMO</p>
+                <div className="title-actions">
+                  <button className="btn btn-primary" onClick={() => setMenuScreen('mission')}>
+                    START
                   </button>
-                ))}
+                  <button className="btn btn-secondary" onClick={() => setMenuScreen('options')}>
+                    OPTIONS
+                  </button>
+                </div>
+                <div className="menu-version">{__BUILD_VERSION__}</div>
               </div>
+            )}
 
-              <div className="section-label">FLIGHT CONTROL MODE</div>
-              <div className="mode-row two-col">
-                <button
-                  className={`mode-btn ${selectedMode === 'novice' ? 'active' : ''}`}
-                  onClick={() => setSelectedMode('novice')}
-                >
-                  Novice (Auto-level)
-                </button>
-                <button
-                  className={`mode-btn ${selectedMode === 'expert' ? 'active' : ''}`}
-                  onClick={() => setSelectedMode('expert')}
-                >
-                  Expert (Full 6DOF)
-                </button>
+            {menuScreen === 'options' && ui && (
+              <OptionsPanel
+                sensitivity={sensitivity}
+                uiScale={uiScale}
+                controlMode={selectedMode}
+                invertPitch={invertPitch}
+                cameraMode={ui.cameraMode}
+                timeOfDay={ui.snapshot.timeOfDay}
+                quality={ui.quality}
+                mouseSteering={mouseSteering}
+                showTouch={showTouch}
+                muted={muted}
+                isFullscreen={isFullscreen}
+                onSensitivityChange={handleSensitivityChange}
+                onUiScaleChange={handleUiScaleChange}
+                onToggleControlMode={handleToggleControlMode}
+                onToggleInvertPitch={handleToggleInvertPitch}
+                onToggleCameraMode={() => engineRef.current?.toggleCameraMode()}
+                onCycleTime={handleCycleTime}
+                onCycleQuality={handleCycleQuality}
+                onToggleMouseSteering={handleToggleMouseSteering}
+                onToggleTouch={() => setShowTouch((v) => !v)}
+                onToggleMute={handleToggleMute}
+                onToggleFullscreen={() => void handleToggleFullscreen()}
+                onBack={() => setMenuScreen('title')}
+              />
+            )}
+
+            {menuScreen === 'mission' && (
+              <div className="panel menu-panel">
+                <div className="eyebrow">SORTIE 01 // SELECT OPERATION</div>
+                <h2 className="panel-heading">MISSION SELECT</h2>
+
+                <div className="mission-grid">
+                  {MISSIONS.map((m) => {
+                    const best = saveData.bestRanks[m.id];
+                    return (
+                      <button
+                        key={m.id}
+                        className={`choice-card mission-card ${selectedMissionId === m.id ? 'active' : ''}`}
+                        onClick={() => setSelectedMissionId(m.id)}
+                      >
+                        <div className="card-top">
+                          <span>{m.code}</span>
+                          {best && <span className={`rank-pill r-${best}`}>{best}</span>}
+                        </div>
+                        <div className="card-title">{m.title}</div>
+                        <div className="card-meta">{m.type.toUpperCase()} · {m.timeOfDay.toUpperCase()}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="briefing-box">
+                  <div className="section-label" style={{ marginTop: 0 }}>BRIEFING — {selectedMission.code}</div>
+                  <p className="body-text">{selectedMission.briefing}</p>
+                </div>
+
+                <div className="action-row two-col" style={{ marginTop: 14 }}>
+                  <button className="btn btn-secondary" onClick={() => setMenuScreen('title')}>
+                    BACK
+                  </button>
+                  <button className="btn btn-primary" onClick={() => setMenuScreen('hangar')}>
+                    NEXT: AIRCRAFT
+                  </button>
+                </div>
               </div>
+            )}
 
-              <button className="launch-btn" onClick={() => handleStart()}>
-                LAUNCH SORTIE
-              </button>
+            {menuScreen === 'hangar' && (
+              <div className="panel menu-panel">
+                <div className="eyebrow">{selectedMission.code} // {selectedMission.title}</div>
+                <h2 className="panel-heading">AIRCRAFT &amp; LOADOUT</h2>
 
-              <div className="controls-hint">
-                <span><strong>Keys:</strong> WASD Steer · Shift AB · C Brake (+Turn High-G) · Space Gun · F MSL · G SPW · X Flare · V View · T Target · P Pause</span>
-                <span><strong>Settings:</strong> UI Scale, Invert Y, Sensitivity, Lighting, Graphics &amp; Fullscreen inside Pause Menu</span>
+                <div className="section-label">FACTION / AIRCRAFT</div>
+                <div className="choice-grid">
+                  <button
+                    className={`choice-card ${selectedFaction === 'cn' ? 'active cn' : ''}`}
+                    onClick={() => setSelectedFaction('cn')}
+                  >
+                    <div className="card-title">{AIRCRAFT_SPECS.long20.name}</div>
+                    <div className="card-meta">{AIRCRAFT_SPECS.long20.squadron}</div>
+                    <div className="card-sub">Fast Interceptor · Canard Delta</div>
+                  </button>
+                  <button
+                    className={`choice-card ${selectedFaction === 'us' ? 'active us' : ''}`}
+                    onClick={() => setSelectedFaction('us')}
+                  >
+                    <div className="card-title">{AIRCRAFT_SPECS.raptorX.name}</div>
+                    <div className="card-meta">{AIRCRAFT_SPECS.raptorX.squadron}</div>
+                    <div className="card-sub">Agile Dogfighter · Rapid Cannon</div>
+                  </button>
+                </div>
+
+                <div className="section-label">SPECIAL WEAPON (SPW)</div>
+                <div className="choice-grid">
+                  {(['qaam', 'agm'] as SpwType[]).map((spw) => (
+                    <button
+                      key={spw}
+                      className={`choice-card ${selectedSpw === spw ? 'active spw-active' : ''}`}
+                      onClick={() => setSelectedSpw(spw)}
+                    >
+                      <div className="card-title">{SPW_SPECS[spw].name} ×{SPW_SPECS[spw].maxAmmo}</div>
+                      <div className="card-meta">{SPW_SPECS[spw].label}</div>
+                      <div className="card-sub">{SPW_SPECS[spw].desc}</div>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="section-label">FLIGHT CONTROL MODE</div>
+                <div className="action-row two-col">
+                  <button
+                    className={`btn btn-secondary ${selectedMode === 'novice' ? 'active' : ''}`}
+                    onClick={() => setSelectedMode('novice')}
+                  >
+                    NOVICE (AUTO-LEVEL)
+                  </button>
+                  <button
+                    className={`btn btn-secondary ${selectedMode === 'expert' ? 'active' : ''}`}
+                    onClick={() => setSelectedMode('expert')}
+                  >
+                    EXPERT (FULL 6DOF)
+                  </button>
+                </div>
+
+                <div className="action-row two-col" style={{ marginTop: 14 }}>
+                  <button className="btn btn-secondary" onClick={() => setMenuScreen('mission')}>
+                    BACK
+                  </button>
+                  <button className="btn btn-primary" onClick={() => handleStart()}>
+                    LAUNCH SORTIE
+                  </button>
+                </div>
+
+                <p className="controls-hint">
+                  WASD Steer · Shift AB · C+Turn High-G · Space Gun · F MSL · G SPW · X Flare · V View · T Target · P Pause
+                </p>
               </div>
-            </div>
-            <div className="menu-version">{__BUILD_VERSION__}</div>
+            )}
           </div>
         </div>
       )}
 
+      {/* ===== PAUSE MENU ===== */}
       {phase === 'paused' && ui && (
-        <div className="overlay" style={{ ['--ui-scale' as string]: uiScale } as React.CSSProperties}>
+        <div className="overlay" style={overlayStyle}>
           <div className="overlay-inner">
-            <div className="panel pause-panel">
-              <h2>MISSION PAUSED</h2>
-
-              <div className="settings-group">
-                <div className="slider-row">
-                  <label htmlFor="sens-slider">CONTROL SENSITIVITY</label>
-                  <span>{sensitivity.toFixed(2)}x</span>
+            {pauseOptionsOpen ? (
+              <OptionsPanel
+                sensitivity={sensitivity}
+                uiScale={uiScale}
+                controlMode={ui.snapshot.controlMode}
+                invertPitch={invertPitch}
+                cameraMode={ui.cameraMode}
+                timeOfDay={ui.snapshot.timeOfDay}
+                quality={ui.quality}
+                mouseSteering={mouseSteering}
+                showTouch={showTouch}
+                muted={muted}
+                isFullscreen={isFullscreen}
+                onSensitivityChange={handleSensitivityChange}
+                onUiScaleChange={handleUiScaleChange}
+                onToggleControlMode={handleToggleControlMode}
+                onToggleInvertPitch={handleToggleInvertPitch}
+                onToggleCameraMode={() => engineRef.current?.toggleCameraMode()}
+                onCycleTime={handleCycleTime}
+                onCycleQuality={handleCycleQuality}
+                onToggleMouseSteering={handleToggleMouseSteering}
+                onToggleTouch={() => setShowTouch((v) => !v)}
+                onToggleMute={handleToggleMute}
+                onToggleFullscreen={() => void handleToggleFullscreen()}
+                onBack={() => setPauseOptionsOpen(false)}
+              />
+            ) : (
+              <div className="panel small-panel">
+                <div className="eyebrow">{ui.snapshot.missionCode} // {ui.snapshot.missionTitle}</div>
+                <h2 className="panel-heading">PAUSED</h2>
+                <div className="action-row" style={{ marginTop: 14 }}>
+                  <button className="btn btn-primary" onClick={() => engineRef.current?.togglePause()}>
+                    RESUME SORTIE
+                  </button>
+                  <button className="btn btn-secondary" onClick={() => setPauseOptionsOpen(true)}>
+                    OPTIONS
+                  </button>
+                  <button className="btn btn-secondary" onClick={() => handleStart()}>
+                    RESTART MISSION
+                  </button>
+                  <button className="btn btn-secondary" onClick={handleReturnToTitle}>
+                    MAIN MENU
+                  </button>
                 </div>
-                <input
-                  id="sens-slider"
-                  className="hud-slider"
-                  type="range"
-                  min={0.3}
-                  max={2.0}
-                  step={0.05}
-                  value={sensitivity}
-                  onChange={(e) => handleSensitivityChange(Number(e.target.value))}
-                />
-
-                <div className="slider-row" style={{ marginTop: 10 }}>
-                  <label htmlFor="uiscale-slider">UI SCALE</label>
-                  <span>{Math.round(uiScale * 100)}%</span>
-                </div>
-                <input
-                  id="uiscale-slider"
-                  className="hud-slider"
-                  type="range"
-                  min={0.7}
-                  max={1.3}
-                  step={0.05}
-                  value={uiScale}
-                  onChange={(e) => handleUiScaleChange(Number(e.target.value))}
-                />
               </div>
-
-            <div className="settings-grid">
-              <button
-                className="mode-btn"
-                onClick={() =>
-                  engineRef.current?.setControlMode(
-                    ui.snapshot.controlMode === 'novice' ? 'expert' : 'novice'
-                  )
-                }
-              >
-                Controls: {ui.snapshot.controlMode === 'novice' ? 'NOVICE' : 'EXPERT 6DOF'}
-              </button>
-              <button className="mode-btn" onClick={handleToggleInvertPitch}>
-                Invert Y-Axis: {invertPitch ? 'ON' : 'OFF'}
-              </button>
-              <button className="mode-btn" onClick={() => engineRef.current?.toggleCameraMode()}>
-                Camera: {ui.cameraMode === 'cockpit' ? 'HUD VIEW' : 'CHASE'}
-              </button>
-              <button className="mode-btn" onClick={handleCycleTime}>
-                Lighting: {ui.snapshot.timeOfDay.toUpperCase()}
-              </button>
-              <button className="mode-btn" onClick={handleCycleQuality}>
-                Graphics: {ui.quality === 'high' ? 'HIGH (N8AO)' : ui.quality === 'medium' ? 'MED' : 'LOW'}
-              </button>
-              <button className="mode-btn" onClick={handleToggleMouseSteering}>
-                Mouse Steer: {mouseSteering ? 'ON' : 'OFF'}
-              </button>
-              <button className="mode-btn" onClick={() => setShowTouch((v) => !v)}>
-                Touch Controls: {showTouch ? 'ON' : 'OFF'}
-              </button>
-              <button className="mode-btn" onClick={handleToggleMute}>
-                Audio: {muted ? 'MUTED' : 'ON'}
-              </button>
-              <button className="mode-btn full-span" onClick={() => void handleToggleFullscreen()}>
-                {isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-              </button>
-            </div>
-
-            <div className="mode-row" style={{ marginTop: 12 }}>
-              <button className="launch-btn" style={{ marginTop: 0 }} onClick={() => engineRef.current?.togglePause()}>
-                RESUME SORTIE
-              </button>
-              <button className="mode-btn" onClick={() => handleStart()}>
-                RESTART MISSION
-              </button>
-              <button className="mode-btn" onClick={() => engineRef.current?.returnToMenu()}>
-                RETURN TO HANGAR
-              </button>
-            </div>
-          </div>
+            )}
           </div>
         </div>
       )}
 
+      {/* ===== RESULT SCREEN ===== */}
       {ui && (phase === 'victory' || phase === 'defeat') && (
-        <div className="overlay" style={{ ['--ui-scale' as string]: uiScale } as React.CSSProperties}>
+        <div className="overlay" style={overlayStyle}>
           <div className="overlay-inner">
             <div className="panel small-panel">
               <div className={`result-tag ${phase}`}>
                 {phase === 'victory' ? 'MISSION ACCOMPLISHED' : 'SIGNAL LOST'}
               </div>
-              <h2>{phase === 'victory' ? ui.snapshot.missionTitle : 'AIRCRAFT DESTROYED'}</h2>
+              <h2 className="panel-heading">
+                {phase === 'victory' ? ui.snapshot.missionTitle : 'AIRCRAFT DESTROYED'}
+              </h2>
               {currentRank && (
                 <div className={`rank-badge r-${currentRank}`}>RANK {currentRank}</div>
               )}
@@ -397,17 +474,23 @@ export function App() {
                 <div><span>SCORE</span><strong>{ui.snapshot.score}</strong></div>
                 <div><span>TIME</span><strong>{Math.round(ui.snapshot.timeElapsed)}s</strong></div>
               </div>
-              <div className="mode-row" style={{ marginTop: 14 }}>
+              <div className="action-row" style={{ marginTop: 14 }}>
                 {phase === 'victory' && nextMission && (
-                  <button className="launch-btn" style={{ marginTop: 0 }} onClick={() => handleStart(nextMission.id)}>
-                    NEXT: {nextMission.code} {nextMission.title}
+                  <button className="btn btn-primary" onClick={() => handleStart(nextMission.id)}>
+                    NEXT: {nextMission.code}
                   </button>
                 )}
-                <button className={phase === 'victory' && nextMission ? 'mode-btn' : 'launch-btn'} style={{ marginTop: 0 }} onClick={() => handleStart()}>
+                <button
+                  className={phase === 'victory' && nextMission ? 'btn btn-secondary' : 'btn btn-primary'}
+                  onClick={() => handleStart()}
+                >
                   FLY AGAIN
                 </button>
-                <button className="mode-btn" onClick={() => engineRef.current?.returnToMenu()}>
-                  RETURN TO HANGAR
+                <button className="btn btn-secondary" onClick={handleReturnToMissionSelect}>
+                  MISSION SELECT
+                </button>
+                <button className="btn btn-secondary" onClick={handleReturnToTitle}>
+                  MAIN MENU
                 </button>
               </div>
             </div>

@@ -2,6 +2,7 @@ import React from 'react';
 import { forwardFromQuat, rightFromQuat } from '../../core/math';
 import { SPW_SPECS } from '../../core/types';
 import type { EngineUiPayload } from '../../engine/GameEngine';
+import { CockpitHudSvg } from './CockpitHudSvg';
 
 interface FlightHudProps {
   ui: EngineUiPayload;
@@ -16,12 +17,13 @@ function formatTime(sec: number): string {
 }
 
 export const FlightHud: React.FC<FlightHudProps> = ({ ui, uiScale, onTogglePause }) => {
-  const { snapshot, markers, leadPip, fps } = ui;
+  const { snapshot, markers, leadPip, fps, cameraMode } = ui;
   const { player } = snapshot;
 
   const fwd = forwardFromQuat(player.orientation);
   const right = rightFromQuat(player.orientation);
   const lowHull = player.hp / player.maxHp < 0.32;
+  const isCockpit = cameraMode === 'cockpit';
 
   return (
     <div
@@ -88,20 +90,30 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, uiScale, onTogglePause
         )}
       </div>
 
-      {/* Center Reticle + Speed / Altitude Tapes */}
-      <div className="hud-center">
+      {/* First-Person Dynamic SVG Pitch Ladder & Heading Tape */}
+      {isCockpit && (
+        <div className="cockpit-hud-layer">
+          <CockpitHudSvg
+            pitchDeg={player.pitchDeg}
+            rollDeg={player.rollDeg}
+            headingDeg={player.headingDeg}
+            locked={Boolean(snapshot.lockedTargetId)}
+            lockProgress={snapshot.lockProgress}
+          />
+        </div>
+      )}
+
+      {/* Left / Right Transparent Speed & Altitude Tapes (No center crosshair in chase view) */}
+      <div className={`hud-center ${isCockpit ? 'cockpit' : 'chase'}`}>
         <div className="hud-tape left">
           <div className="tape-label">SPD KTS</div>
           <div className="tape-value">{player.speedKts}</div>
           <div className="tape-sub">{player.afterburner ? 'AB ON' : 'MIL'}</div>
         </div>
 
-        <div className={`hud-reticle ${snapshot.lockedTargetId ? 'locked' : ''}`}>
-          <div className="reticle-ring" />
-          <div className="reticle-cross-h" />
-          <div className="reticle-cross-v" />
-          {snapshot.lockProgress > 0 && (
-            <div className="reticle-lock-text">
+        <div className="hud-center-gap">
+          {!isCockpit && snapshot.lockProgress > 0 && (
+            <div className="chase-lock-text">
               {snapshot.lockedTargetId ? 'LOCK // SHOOT' : `LOCK ${Math.round(snapshot.lockProgress * 100)}%`}
             </div>
           )}
