@@ -34,6 +34,23 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, uiScale, onTogglePause
       <div
         className={`hud-vignette ${player.afterburner ? 'ab' : ''} ${lowHull ? 'danger' : ''}`}
       />
+      {ui.damageFlash > 0.01 && (
+        <div
+          className="hud-damage-flash"
+          style={{ opacity: Math.min(1, ui.damageFlash) }}
+        />
+      )}
+      {ui.hitMarkerTimer > 0 && ui.hitMarkerType && (
+        <div
+          className={`hud-hitmarker ${ui.hitMarkerType}`}
+          style={{ opacity: Math.min(1, ui.hitMarkerTimer * (ui.hitMarkerType === 'kill' ? 4 : 6)) }}
+        >
+          <span className="hm-arm a1" />
+          <span className="hm-arm a2" />
+          <span className="hm-arm a3" />
+          <span className="hm-arm a4" />
+        </div>
+      )}
       <div className="portrait-tip">ROTATE TO LANDSCAPE FOR BEST VIEW</div>
       {/* Projected Target Boxes & Offscreen Arrows */}
       <div className="hud-markers">

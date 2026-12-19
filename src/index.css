@@ -468,6 +468,77 @@ input {
   to { box-shadow: inset 0 0 120px rgba(255, 77, 79, 0.45); }
 }
 
+.hud-damage-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at center, rgba(255, 50, 50, 0) 42%, rgba(255, 36, 40, 0.48) 100%);
+  box-shadow: inset 0 0 120px rgba(255, 30, 34, 0.72);
+  z-index: 2;
+}
+
+.hud-hitmarker {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  transform: translate(-50%, -50%) scale(var(--ui-scale, 1));
+  pointer-events: none;
+  z-index: 4;
+}
+
+.hud-hitmarker.missile {
+  width: 36px;
+  height: 36px;
+}
+
+.hud-hitmarker.kill {
+  width: 44px;
+  height: 44px;
+  animation: hitmarkerKillPop 0.16s ease-out;
+}
+
+@keyframes hitmarkerKillPop {
+  from { transform: translate(-50%, -50%) scale(calc(var(--ui-scale, 1) * 1.45)); }
+  to { transform: translate(-50%, -50%) scale(var(--ui-scale, 1)); }
+}
+
+.hm-arm {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 9px;
+  height: 2px;
+  background: #f8fafc;
+  border-radius: 1px;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.85);
+}
+
+.hud-hitmarker.missile .hm-arm {
+  width: 11px;
+  height: 2.5px;
+  background: #fde047;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.75);
+}
+
+.hud-hitmarker.kill .hm-arm {
+  width: 14px;
+  height: 3px;
+  background: #ff4d4f;
+  box-shadow: 0 0 10px rgba(255, 77, 79, 0.9), 0 0 4px #fde047;
+}
+
+.hm-arm.a1 { transform: translate(-50%, -50%) rotate(45deg) translateX(-9px); }
+.hm-arm.a2 { transform: translate(-50%, -50%) rotate(45deg) translateX(9px); }
+.hm-arm.a3 { transform: translate(-50%, -50%) rotate(-45deg) translateX(-9px); }
+.hm-arm.a4 { transform: translate(-50%, -50%) rotate(-45deg) translateX(9px); }
+
+.hud-hitmarker.kill .hm-arm.a1 { transform: translate(-50%, -50%) rotate(45deg) translateX(-11px); }
+.hud-hitmarker.kill .hm-arm.a2 { transform: translate(-50%, -50%) rotate(45deg) translateX(11px); }
+.hud-hitmarker.kill .hm-arm.a3 { transform: translate(-50%, -50%) rotate(-45deg) translateX(-11px); }
+.hud-hitmarker.kill .hm-arm.a4 { transform: translate(-50%, -50%) rotate(-45deg) translateX(11px); }
+
 .hud-markers {
   position: absolute;
   inset: 0;

@@ -161,6 +161,19 @@ export class AudioEngine {
     this.playTone(isMissile ? 140 : 320, isMissile ? 0.18 : 0.06, 'triangle', isMissile ? 0.28 : 0.12, 55);
   }
 
+  playHitConfirm(isKill = false): void {
+    if (isKill) {
+      this.playTone(1320, 0.07, 'sine', 0.18, 1760);
+      setTimeout(() => this.playTone(1760, 0.12, 'triangle', 0.2, 2200), 65);
+    } else {
+      this.playTone(1650, 0.045, 'square', 0.08, 1180);
+    }
+  }
+
+  playPlayerDamage(isMissile: boolean): void {
+    this.playTone(isMissile ? 92 : 135, isMissile ? 0.28 : 0.12, 'sawtooth', isMissile ? 0.34 : 0.2, 38);
+  }
+
   playExplosion(): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;

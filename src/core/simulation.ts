@@ -416,14 +416,22 @@ export class GameSimulation {
   private fireGun(shooter: AircraftEntity, cooldown: number): void {
     shooter.gunCooldown = cooldown;
     const fwd = forwardFromQuat(shooter.orientation);
+    const spread = shooter.isPlayer ? 0 : 0.042;
+    const dir = spread > 0
+      ? {
+          x: fwd.x + (Math.random() - 0.5) * spread,
+          y: fwd.y + (Math.random() - 0.5) * spread,
+          z: fwd.z + (Math.random() - 0.5) * spread,
+        }
+      : fwd;
     const spawnPos = addVec3(shooter.position, scaleVec3(fwd, 14));
     this.bullets.push({
       id: this.nextProjId++,
       ownerId: shooter.id,
       faction: shooter.faction,
       position: spawnPos,
-      velocity: addVec3(scaleVec3(fwd, WORLD_CONFIG.gunSpeed), scaleVec3(shooter.velocity, 0.25)),
-      life: WORLD_CONFIG.gunLife,
+      velocity: addVec3(scaleVec3(dir, WORLD_CONFIG.gunSpeed), scaleVec3(shooter.velocity, 0.25)),
+      life: shooter.isPlayer ? WORLD_CONFIG.gunLife : WORLD_CONFIG.gunLife + 0.35,
     });
     this.events.push({ type: 'gun_fire', ownerId: shooter.id, position: cloneVec3(spawnPos) });
   }

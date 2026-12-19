@@ -121,7 +121,7 @@ async function loadNormalizedGltf(entry: ModelManifestEntry): Promise<THREE.Grou
       wrapper.rotation.y = entry.rotationY;
     }
 
-    // Ensure consistent shading on both sides in case any sub-meshes are thin plates
+    // Tune PBR materials to catch IBL sky & sunset reflections like Sketchfab
     wrapper.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -129,9 +129,26 @@ async function loadNormalizedGltf(entry: ModelManifestEntry): Promise<THREE.Grou
         mesh.receiveShadow = false;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const m of mats) {
-          if (m && 'side' in m) {
+          if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+          const lower = (m.name || '').toLowerCase();
+          const isGlass =
+            m.transparent ||
+            lower.includes('glass') ||
+            lower.includes('hud') ||
+            lower.includes('mirror');
+
+          if (isGlass) {
+            m.roughness = Math.min(m.roughness, 0.14);
+            m.metalness = Math.max(m.metalness, 0.35);
+            m.envMapIntensity = 1.9;
             m.side = THREE.DoubleSide;
+          } else {
+            // Original GLB exported matte plastic (metalness 0, roughness 0.6)
+            if (m.metalness < 0.12) m.metalness = 0.32;
+            m.roughness = Math.min(m.roughness, 0.44);
+            m.envMapIntensity = 1.35;
           }
+          m.needsUpdate = true;
         }
       }
     });

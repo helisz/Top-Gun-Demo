@@ -37,6 +37,9 @@ export interface EngineUiPayload {
   fps: number;
   quality: QualityTier;
   cameraMode: CameraMode;
+  hitMarkerTimer: number;
+  hitMarkerType: 'gun' | 'missile' | 'kill' | null;
+  damageFlash: number;
 }
 
 export class GameEngine {
@@ -61,9 +64,16 @@ export class GameEngine {
   private bulletMeshes = new Map<number, THREE.Mesh>();
   private missileMeshes = new Map<number, THREE.Object3D>();
 
-  private bulletGeo = new THREE.BoxGeometry(0.42, 0.42, 7.5);
+  private bulletGeoPlayer = new THREE.BoxGeometry(0.42, 0.42, 8.5);
+  private bulletGeoEnemy = new THREE.BoxGeometry(0.55, 0.55, 12.0);
   private bulletMatPlayer = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-  private bulletMatEnemy = new THREE.MeshBasicMaterial({ color: 0xf87171 });
+  private bulletMatEnemy = new THREE.MeshBasicMaterial({
+    color: 0xff5533,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
 
   private missileGeo = new THREE.CylinderGeometry(0.24, 0.3, 4.4, 8);
   private missileMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.4, roughness: 0.3 });
@@ -74,11 +84,19 @@ export class GameEngine {
     metalness: 0.5,
     roughness: 0.25,
   });
-  private missilePlumeGeo = new THREE.ConeGeometry(0.24, 2.2, 8);
-  private missilePlumeMat = new THREE.MeshBasicMaterial({
-    color: 0xffd28a,
+  private missilePlumeOuterGeo = new THREE.ConeGeometry(0.36, 4.2, 8);
+  private missilePlumeOuterMat = new THREE.MeshBasicMaterial({
+    color: 0xff7b29,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.68,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  private missilePlumeInnerGeo = new THREE.ConeGeometry(0.17, 2.5, 8);
+  private missilePlumeInnerMat = new THREE.MeshBasicMaterial({
+    color: 0xfffbe6,
+    transparent: true,
+    opacity: 0.95,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -92,6 +110,9 @@ export class GameEngine {
   private playerRenderQuat = new THREE.Quaternion();
   private cameraMode: CameraMode = 'chase';
   private shakeIntensity = 0;
+  private hitMarkerTimer = 0;
+  private hitMarkerType: 'gun' | 'missile' | 'kill' | null = null;
+  private damageFlash = 0;
   private lastPhase = 'menu';
 
   private rafId = 0;
@@ -111,8 +132,10 @@ export class GameEngine {
     this.container = container;
     this.onUpdate = onUpdate;
     this.missileGeo.rotateX(Math.PI / 2);
-    this.missilePlumeGeo.rotateX(Math.PI / 2);
-    this.missilePlumeGeo.translate(0, 0, 3.2);
+    this.missilePlumeOuterGeo.rotateX(Math.PI / 2);
+    this.missilePlumeOuterGeo.translate(0, 0, 4.1);
+    this.missilePlumeInnerGeo.rotateX(Math.PI / 2);
+    this.missilePlumeInnerGeo.translate(0, 0, 3.25);
 
     this.sim = new GameSimulation('cn');
 
@@ -164,6 +187,9 @@ export class GameEngine {
     this.clearProjectiles();
     this.rebuildWorldVisuals();
     this.shakeIntensity = 0;
+    this.hitMarkerTimer = 0;
+    this.hitMarkerType = null;
+    this.damageFlash = 0;
     this.lastPhase = 'playing';
 
     const player = this.sim.getPlayer();
@@ -368,6 +394,14 @@ export class GameEngine {
 
     const timeSec = now * 0.001;
     const alpha = this.loop.alpha;
+    if (this.hitMarkerTimer > 0) {
+      this.hitMarkerTimer = Math.max(0, this.hitMarkerTimer - rawDt);
+      if (this.hitMarkerTimer === 0) this.hitMarkerType = null;
+    }
+    if (this.damageFlash > 0) {
+      this.damageFlash = Math.max(0, this.damageFlash - rawDt * 2.2);
+    }
+
     this.env.update(timeSec);
     this.syncVisuals(rawDt, timeSec, alpha);
     this.updateCamera(rawDt);
@@ -415,14 +449,29 @@ export class GameEngine {
         this.audio.playRadioChirp();
       } else if (ev.type === 'hit') {
         this.vfx.spawnHitSpark(ev.position, ev.isMissile);
-        if (ev.targetId === 'player' || ev.isMissile) this.audio.playHit(ev.isMissile);
         if (ev.targetId === 'player') {
+          this.audio.playPlayerDamage(ev.isMissile);
+          this.damageFlash = Math.max(this.damageFlash, ev.isMissile ? 1.0 : 0.45);
           this.input.vibrate(ev.isMissile ? 260 : 90, 0.4, ev.isMissile ? 0.85 : 0.3);
-          this.shakeIntensity = Math.max(this.shakeIntensity, ev.isMissile ? 4.2 : 1.4);
+          this.shakeIntensity = Math.max(this.shakeIntensity, ev.isMissile ? 5.2 : 2.1);
+        } else {
+          this.audio.playHitConfirm(false);
+          if (this.hitMarkerType !== 'kill') {
+            this.hitMarkerType = ev.isMissile ? 'missile' : 'gun';
+            this.hitMarkerTimer = Math.max(this.hitMarkerTimer, ev.isMissile ? 0.28 : 0.18);
+          }
+          if (ev.isMissile) {
+            this.shakeIntensity = Math.max(this.shakeIntensity, 0.55);
+          }
         }
       } else if (ev.type === 'explosion') {
         this.vfx.spawnExplosion(ev.position);
         this.audio.playExplosion();
+        if (!ev.isPlayer) {
+          this.audio.playHitConfirm(true);
+          this.hitMarkerType = 'kill';
+          this.hitMarkerTimer = 0.45;
+        }
         this.input.vibrate(ev.isPlayer ? 400 : 200, 0.5, ev.isPlayer ? 1.0 : 0.6);
         this.shakeIntensity = Math.max(this.shakeIntensity, ev.isPlayer ? 6 : ev.isSurface ? 3.5 : 2.8);
       }
@@ -485,9 +534,10 @@ export class GameEngine {
       activeBullets.add(b.id);
       let mesh = this.bulletMeshes.get(b.id);
       if (!mesh) {
+        const isPlayerBullet = b.ownerId === 'player';
         mesh = new THREE.Mesh(
-          this.bulletGeo,
-          b.ownerId === 'player' ? this.bulletMatPlayer : this.bulletMatEnemy
+          isPlayerBullet ? this.bulletGeoPlayer : this.bulletGeoEnemy,
+          isPlayerBullet ? this.bulletMatPlayer : this.bulletMatEnemy
         );
         this.scene.add(mesh);
         this.bulletMeshes.set(b.id, mesh);
@@ -509,9 +559,11 @@ export class GameEngine {
       if (!mesh) {
         const g = new THREE.Group();
         const body = new THREE.Mesh(this.missileGeo, m.isSpw ? this.spwMissileMat : this.missileMat);
-        const plume = new THREE.Mesh(this.missilePlumeGeo, this.missilePlumeMat);
+        const plumeOuter = new THREE.Mesh(this.missilePlumeOuterGeo, this.missilePlumeOuterMat);
+        const plumeInner = new THREE.Mesh(this.missilePlumeInnerGeo, this.missilePlumeInnerMat);
         g.add(body);
-        g.add(plume);
+        g.add(plumeOuter);
+        g.add(plumeInner);
         this.scene.add(g);
         this.missileMeshes.set(m.id, g);
         mesh = g;
@@ -521,10 +573,10 @@ export class GameEngine {
       if (emitTrail) {
         this.vfx.spawnSmoke(
           m.position,
-          m.isSpw ? 1.35 : 1.05,
-          0.5,
+          m.isSpw ? 1.15 : 0.85,
+          0.42,
           m.isSpw ? 0xfef3c7 : 0xe2e8f0,
-          0.24
+          0.19
         );
       }
     }
@@ -668,6 +720,9 @@ export class GameEngine {
       fps: this.currentFps,
       quality: this.postFx.getQuality(),
       cameraMode: this.cameraMode,
+      hitMarkerTimer: this.hitMarkerTimer,
+      hitMarkerType: this.hitMarkerType,
+      damageFlash: this.damageFlash,
     });
   }
 
@@ -681,14 +736,17 @@ export class GameEngine {
     this.trails.dispose();
     this.env.dispose();
     this.postFx.dispose();
-    this.bulletGeo.dispose();
+    this.bulletGeoPlayer.dispose();
+    this.bulletGeoEnemy.dispose();
     this.bulletMatPlayer.dispose();
     this.bulletMatEnemy.dispose();
     this.missileGeo.dispose();
     this.missileMat.dispose();
     this.spwMissileMat.dispose();
-    this.missilePlumeGeo.dispose();
-    this.missilePlumeMat.dispose();
+    this.missilePlumeOuterGeo.dispose();
+    this.missilePlumeOuterMat.dispose();
+    this.missilePlumeInnerGeo.dispose();
+    this.missilePlumeInnerMat.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
