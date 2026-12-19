@@ -84,6 +84,7 @@ export class GameEngine {
   private fpsAccum = 0;
   private fpsFrames = 0;
   private currentFps = 60;
+  private lowFpsStreak = 0;
   private disposed = false;
 
   private onUpdate: (payload: EngineUiPayload) => void;
@@ -281,6 +282,19 @@ export class GameEngine {
       this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
       this.fpsAccum = 0;
       this.fpsFrames = 0;
+
+      // Gentle adaptive quality guard to keep web/mobile frame rates smooth
+      if (this.sim.phase === 'playing' && this.currentFps < 26) {
+        this.lowFpsStreak += 1;
+        if (this.lowFpsStreak >= 6) {
+          this.lowFpsStreak = 0;
+          const q = this.postFx.getQuality();
+          if (q === 'high') this.postFx.setQuality('medium');
+          else if (q === 'medium') this.postFx.setQuality('low');
+        }
+      } else {
+        this.lowFpsStreak = 0;
+      }
     }
 
     const control = this.input.poll(rawDt);
@@ -326,12 +340,16 @@ export class GameEngine {
       } else if (ev.type === 'missile_launch') {
         if (ev.ownerId === 'player') {
           this.audio.playMissileLaunch(Boolean(ev.isSpw));
+          this.input.vibrate(ev.isSpw ? 170 : 120, 0.25, ev.isSpw ? 0.55 : 0.35);
           this.shakeIntensity = Math.max(this.shakeIntensity, ev.isSpw ? 1.8 : 1.3);
         }
         this.vfx.spawnSmoke(ev.position, ev.isSpw ? 4.0 : 3.2, 0.75, 0xffffff);
       } else if (ev.type === 'flare') {
         this.vfx.spawnFlareBurst(ev.position);
-        if (ev.ownerId === 'player') this.audio.playFlare();
+        if (ev.ownerId === 'player') {
+          this.audio.playFlare();
+          this.input.vibrate(90, 0.3, 0.15);
+        }
       } else if (ev.type === 'lock_acquired') {
         this.audio.playLockAcquired();
       } else if (ev.type === 'radio') {
@@ -340,11 +358,13 @@ export class GameEngine {
         this.vfx.spawnHitSpark(ev.position, ev.isMissile);
         if (ev.targetId === 'player' || ev.isMissile) this.audio.playHit(ev.isMissile);
         if (ev.targetId === 'player') {
+          this.input.vibrate(ev.isMissile ? 260 : 90, 0.4, ev.isMissile ? 0.85 : 0.3);
           this.shakeIntensity = Math.max(this.shakeIntensity, ev.isMissile ? 4.2 : 1.4);
         }
       } else if (ev.type === 'explosion') {
         this.vfx.spawnExplosion(ev.position);
         this.audio.playExplosion();
+        this.input.vibrate(ev.isPlayer ? 400 : 200, 0.5, ev.isPlayer ? 1.0 : 0.6);
         this.shakeIntensity = Math.max(this.shakeIntensity, ev.isPlayer ? 6 : ev.isSurface ? 3.5 : 2.8);
       }
     }

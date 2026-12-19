@@ -20,9 +20,15 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
 
   const fwd = forwardFromQuat(player.orientation);
   const right = rightFromQuat(player.orientation);
+  const lowHull = player.hp / player.maxHp < 0.32;
 
   return (
     <div className="hud-root">
+      {/* Subtle G-force / Afterburner / Low-Hull Screen Edge FX */}
+      <div
+        className={`hud-vignette ${player.afterburner ? 'ab' : ''} ${lowHull ? 'danger' : ''}`}
+      />
+      <div className="portrait-tip">ROTATE TO LANDSCAPE FOR BEST VIEW</div>
       {/* Projected Target Boxes & Offscreen Arrows */}
       <div className="hud-markers">
         {markers.map((m) => {

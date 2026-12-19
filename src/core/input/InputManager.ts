@@ -146,6 +146,25 @@ export class InputManager {
     }
   }
 
+  vibrate(durationMs = 120, weakMagnitude = 0.25, strongMagnitude = 0.45): void {
+    try {
+      if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+      const pads = navigator.getGamepads();
+      const pad = pads?.[0] ?? pads?.[1] ?? null;
+      const actuator = (pad as { vibrationActuator?: { playEffect?: (type: string, params: Record<string, number>) => Promise<unknown> } } | null)?.vibrationActuator;
+      if (actuator?.playEffect) {
+        void actuator.playEffect('dual-rumble', {
+          startDelay: 0,
+          duration: durationMs,
+          weakMagnitude: clamp(weakMagnitude, 0, 1),
+          strongMagnitude: clamp(strongMagnitude, 0, 1),
+        });
+      }
+    } catch {
+      // ignore unsupported rumble API
+    }
+  }
+
   attach(element: HTMLElement): void {
     this.attachedElement = element;
     window.addEventListener('keydown', this.boundKeyDown);
