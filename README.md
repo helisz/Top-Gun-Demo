@@ -62,6 +62,6 @@ npm run build     # Type check + production Vite build
 - **Phase 0**: Project scaffolding, fixed-timestep loop, unified input layer, CI build/test ✅
 - **Phase 1 (MVP)**: Playable dogfight, procedural jets, VFX, audio, HUD, touch/gamepad support ✅
 - **Phase 2**: Invert Y-Axis option, High-G turns, flares, first-person HUD/cockpit camera, closing-rate PN missile guidance & Pause settings ✅
-- **Phase 3**: Animated GLSL ocean shader, Day/Sunset/Night lighting presets, enhanced Web Audio mixer (wind rush, radio chirp, victory sting) & optimized J-20 GLB model (`2.2 MB` Meshopt/WebP, down from `13.5 MB`) ✅
-- **Phase 4**: Multi-mission system (`OP 01` Dogfight, `OP 02` Naval Strike, `OP 03` Night Boss), Special Weapons (`QAAM` / `AGM`), S/A/B/C ranking & `localStorage` save data ✅
+- **Phase 3**: Animated GLSL ocean shader, brightened Day/Sunset lighting presets, enhanced Web Audio mixer (wind rush, radio chirp, victory sting) & optimized J-20 GLB model (landing gear removed, `2.2 MB` Meshopt/WebP) ✅
+- **Phase 4**: Multi-mission system (`OP 01` Dogfight, `OP 02` Naval Strike, `OP 03` Sunset Boss), Special Weapons (`QAAM` / `AGM`), S/A/B/C ranking & `localStorage` save data ✅
 - **Phase 5**: Adaptive FPS quality guard, Gamepad haptics, mobile safe-area Insets, portrait orientation hint, HUD afterburner/low-hull edge FX & expanded Vitest coverage ✅

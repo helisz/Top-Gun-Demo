@@ -12,7 +12,7 @@ import { OptionsPanel } from './ui/menus/OptionsPanel';
 import { TouchControls } from './ui/touch/TouchControls';
 
 const QUALITY_ORDER: QualityTier[] = ['low', 'medium', 'high'];
-const TIME_ORDER: TimeOfDay[] = ['day', 'sunset', 'night'];
+const TIME_ORDER: TimeOfDay[] = ['day', 'sunset'];
 
 type MenuScreen = 'title' | 'mission' | 'hangar' | 'options';
 

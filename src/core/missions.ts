@@ -30,10 +30,10 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 'op03-horizon',
     code: 'OP 03',
-    title: 'BLACK HORIZON',
+    title: 'GOLDEN HORIZON',
     type: 'boss',
-    timeOfDay: 'night',
-    briefing: 'Night intercept over the outer strait. Eliminate the elite ace squadron.',
+    timeOfDay: 'sunset',
+    briefing: 'High-altitude sunset intercept over the outer strait. Eliminate the elite ace squadron.',
     enemyCount: 4,
     hasAce: true,
     surfaceTargets: 0,

@@ -6,7 +6,7 @@ export type GamePhase = 'menu' | 'playing' | 'paused' | 'victory' | 'defeat';
 
 export type CameraMode = 'chase' | 'cockpit';
 
-export type TimeOfDay = 'day' | 'sunset' | 'night';
+export type TimeOfDay = 'day' | 'sunset';
 
 export type SpwType = 'qaam' | 'agm';
 
