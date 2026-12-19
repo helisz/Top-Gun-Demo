@@ -116,6 +116,7 @@ export class GameEngine {
 
   startGame(faction: FactionId, controlMode: ControlMode): void {
     this.audio.unlock();
+    this.input.reset();
     this.sim.controlMode = controlMode;
     this.sim.setupMission(faction, 'playing');
     this.clearProjectiles();
@@ -125,10 +126,12 @@ export class GameEngine {
     const player = this.sim.getPlayer();
     this.camPos.set(player.position.x, player.position.y + 12, player.position.z + 36);
     this.camLook.set(player.position.x, player.position.y + 2, player.position.z - 40);
+    this.camera.up.set(0, 1, 0);
     this.emitUi();
   }
 
   returnToMenu(): void {
+    this.input.reset();
     this.sim.setupMission(this.sim.faction, 'menu');
     this.clearProjectiles();
     this.rebuildAircraftVisuals();
@@ -138,8 +141,10 @@ export class GameEngine {
   togglePause(): void {
     if (this.sim.phase === 'playing') {
       this.sim.phase = 'paused';
+      this.input.reset();
     } else if (this.sim.phase === 'paused') {
       this.sim.phase = 'playing';
+      this.input.reset();
     }
     this.emitUi();
   }
@@ -152,6 +157,14 @@ export class GameEngine {
   setQuality(tier: QualityTier): void {
     this.postFx.setQuality(tier);
     this.emitUi();
+  }
+
+  setSensitivity(value: number): void {
+    this.input.setSensitivity(value);
+  }
+
+  setMouseSteering(enabled: boolean): void {
+    this.input.setMouseSteering(enabled);
   }
 
   setTouchInput(partial: Partial<TouchInputState>): void {
@@ -355,15 +368,22 @@ export class GameEngine {
       desiredPos = pPos.clone().add(orbitOffset);
       desiredLook = pPos.clone();
     } else {
-      const chaseOffset = new THREE.Vector3(0, 6.2, player.afterburner ? 31 : 26).applyQuaternion(pQuat);
+      const chaseOffset = new THREE.Vector3(0, 6.4, player.afterburner ? 31 : 27).applyQuaternion(pQuat);
       desiredPos = pPos.clone().add(chaseOffset);
-      const lookOffset = new THREE.Vector3(0, 1.8, -55).applyQuaternion(pQuat);
+      const lookOffset = new THREE.Vector3(0, 1.8, -58).applyQuaternion(pQuat);
       desiredLook = pPos.clone().add(lookOffset);
-      desiredUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat).lerp(new THREE.Vector3(0, 1, 0), 0.35).normalize();
+
+      const jetUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat);
+      if (this.sim.controlMode === 'novice') {
+        // Keep horizon mostly level and calm during novice banking turns
+        desiredUp = jetUp.lerp(new THREE.Vector3(0, 1, 0), 0.72).normalize();
+      } else {
+        desiredUp = jetUp.lerp(new THREE.Vector3(0, 1, 0), 0.25).normalize();
+      }
     }
 
-    const posAlpha = 1 - Math.exp(-8.5 * dt);
-    const lookAlpha = 1 - Math.exp(-12 * dt);
+    const posAlpha = 1 - Math.exp(-7.0 * dt);
+    const lookAlpha = 1 - Math.exp(-10.0 * dt);
     this.camPos.lerp(desiredPos, posAlpha);
     this.camLook.lerp(desiredLook, lookAlpha);
 
@@ -377,7 +397,7 @@ export class GameEngine {
     }
 
     this.camera.position.set(this.camPos.x + shakeX, Math.max(8, this.camPos.y + shakeY), this.camPos.z);
-    this.camera.up.lerp(desiredUp, 1 - Math.exp(-6 * dt));
+    this.camera.up.lerp(desiredUp, 1 - Math.exp(-5.0 * dt)).normalize();
     this.camera.lookAt(this.camLook);
 
     const targetFov = player.afterburner ? 73 : 63;

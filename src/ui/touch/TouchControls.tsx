@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import nipplejs from 'nipplejs';
-import type { TouchInputState } from '../../core/input/InputManager';
+import { applyStickCurve, type TouchInputState } from '../../core/input/InputManager';
 
 interface TouchControlsProps {
   onChange: (partial: Partial<TouchInputState>) => void;
@@ -24,8 +24,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ onChange }) => {
     manager.on('move', (_evt, data) => {
       if (!data.vector) return;
       onChange({
-        roll: Math.max(-1, Math.min(1, data.vector.x)),
-        pitch: Math.max(-1, Math.min(1, data.vector.y)),
+        roll: applyStickCurve(Math.max(-1, Math.min(1, data.vector.x)), 0.08, 1.35),
+        pitch: applyStickCurve(Math.max(-1, Math.min(1, data.vector.y)), 0.08, 1.35),
       });
     });
 

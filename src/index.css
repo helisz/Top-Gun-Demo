@@ -535,6 +535,45 @@ body,
   text-align: center;
 }
 
+.pause-panel {
+  max-width: 460px;
+  text-align: center;
+}
+
+.settings-group {
+  margin-top: 16px;
+  padding: 12px 14px;
+  background: rgba(15, 29, 44, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  text-align: left;
+}
+
+.slider-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-bottom: 8px;
+}
+
+.slider-row span {
+  color: var(--hud);
+  font-weight: 700;
+}
+
+.hud-slider {
+  width: 100%;
+  accent-color: #10b981;
+  cursor: pointer;
+}
+
+.settings-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
 .eyebrow {
   font-size: 11px;
   letter-spacing: 2px;

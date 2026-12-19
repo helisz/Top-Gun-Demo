@@ -5,11 +5,6 @@ import { forwardFromQuat, rightFromQuat } from '../../core/math';
 interface FlightHudProps {
   ui: EngineUiPayload;
   onTogglePause: () => void;
-  onToggleMute: () => void;
-  muted: boolean;
-  onCycleQuality: () => void;
-  onToggleTouch: () => void;
-  showTouch: boolean;
 }
 
 function formatTime(sec: number): string {
@@ -18,16 +13,8 @@ function formatTime(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export const FlightHud: React.FC<FlightHudProps> = ({
-  ui,
-  onTogglePause,
-  onToggleMute,
-  muted,
-  onCycleQuality,
-  onToggleTouch,
-  showTouch,
-}) => {
-  const { snapshot, markers, leadPip, fps, quality } = ui;
+export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
+  const { snapshot, markers, leadPip, fps } = ui;
   const { player } = snapshot;
 
   const fwd = forwardFromQuat(player.orientation);
@@ -140,17 +127,8 @@ export const FlightHud: React.FC<FlightHudProps> = ({
         </div>
       </div>
 
-      {/* Top Right Quick Controls */}
+      {/* Top Right: Single Clean Pause Button */}
       <div className="hud-top-right">
-        <button className="hud-chip" onClick={onCycleQuality}>
-          GFX: {quality === 'high' ? 'HIGH (N8AO)' : quality === 'medium' ? 'MED' : 'LOW'}
-        </button>
-        <button className="hud-chip" onClick={onToggleTouch}>
-          {showTouch ? 'TOUCH: ON' : 'TOUCH: OFF'}
-        </button>
-        <button className="hud-chip" onClick={onToggleMute}>
-          {muted ? 'MUTED' : 'AUDIO'}
-        </button>
         <button className="hud-chip" onClick={onTogglePause}>
           PAUSE
         </button>

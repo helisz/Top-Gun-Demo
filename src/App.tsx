@@ -17,6 +17,9 @@ export function App() {
   const [selectedFaction, setSelectedFaction] = useState<FactionId>('cn');
   const [selectedMode, setSelectedMode] = useState<ControlMode>('novice');
   const [muted, setMuted] = useState(false);
+  const [sensitivity, setSensitivity] = useState(0.85);
+  const [mouseSteering, setMouseSteering] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [showTouch, setShowTouch] = useState(() =>
     typeof window !== 'undefined' &&
     ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 768)
@@ -26,6 +29,8 @@ export function App() {
     const el = containerRef.current;
     if (!el) return;
     const engine = new GameEngine(el, (payload) => setUi(payload));
+    engine.setSensitivity(0.85);
+    engine.setMouseSteering(false);
     engineRef.current = engine;
 
     const onKey = (e: KeyboardEvent) => {
@@ -33,10 +38,16 @@ export function App() {
         engine.togglePause();
       }
     };
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+
     window.addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
 
     return () => {
       window.removeEventListener('keydown', onKey);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
       engine.dispose();
       engineRef.current = null;
     };
@@ -58,6 +69,20 @@ export function App() {
     });
   }, []);
 
+  const handleSensitivityChange = useCallback((value: number) => {
+    const clamped = Math.max(0.3, Math.min(2.0, value));
+    setSensitivity(clamped);
+    engineRef.current?.setSensitivity(clamped);
+  }, []);
+
+  const handleToggleMouseSteering = useCallback(() => {
+    setMouseSteering((prev) => {
+      const next = !prev;
+      engineRef.current?.setMouseSteering(next);
+      return next;
+    });
+  }, []);
+
   const handleCycleQuality = useCallback(() => {
     const engine = engineRef.current;
     if (!engine || !ui) return;
@@ -66,21 +91,28 @@ export function App() {
     engine.setQuality(next);
   }, [ui]);
 
+  const handleToggleFullscreen = useCallback(async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore if browser blocks fullscreen (e.g., restricted iframe / iOS Safari)
+    }
+  }, []);
+
   const phase = ui?.snapshot.phase ?? 'menu';
 
   return (
     <div className="app-shell">
       <div className="viewport" ref={containerRef} />
 
-      {ui && (phase === 'playing' || phase === 'paused') && (
+      {ui && phase === 'playing' && (
         <FlightHud
           ui={ui}
           onTogglePause={() => engineRef.current?.togglePause()}
-          onToggleMute={handleToggleMute}
-          muted={muted}
-          onCycleQuality={handleCycleQuality}
-          onToggleTouch={() => setShowTouch((v) => !v)}
-          showTouch={showTouch}
         />
       )}
 
@@ -136,23 +168,66 @@ export function App() {
             </button>
 
             <div className="controls-hint">
-              <span><strong>Keyboard:</strong> WASD/Arrows Steer · Shift Afterburner · C Airbrake · Space Gun · F Missile · T Target</span>
-              <span><strong>Mouse:</strong> Aim Assist · LMB Gun · RMB Missile &nbsp;|&nbsp; <strong>Gamepad / Touch:</strong> Auto-detected</span>
+              <span><strong>Keyboard:</strong> WASD/Arrows Steer · Shift Afterburner · C Airbrake · Space Gun · F Missile · T Target · P Pause</span>
+              <span><strong>Gamepad / Touch:</strong> Auto-detected &nbsp;|&nbsp; <strong>Settings:</strong> Sensitivity, Graphics, Audio &amp; Fullscreen in Pause Menu</span>
             </div>
           </div>
         </div>
       )}
 
-      {phase === 'paused' && (
+      {phase === 'paused' && ui && (
         <div className="overlay">
-          <div className="panel small-panel">
+          <div className="panel pause-panel">
             <h2>MISSION PAUSED</h2>
-            <div className="mode-row">
-              <button className="launch-btn" onClick={() => engineRef.current?.togglePause()}>
-                RESUME SORTIE
+
+            <div className="settings-group">
+              <div className="slider-row">
+                <label htmlFor="sens-slider">CONTROL SENSITIVITY</label>
+                <span>{sensitivity.toFixed(2)}x</span>
+              </div>
+              <input
+                id="sens-slider"
+                className="hud-slider"
+                type="range"
+                min={0.3}
+                max={2.0}
+                step={0.05}
+                value={sensitivity}
+                onChange={(e) => handleSensitivityChange(Number(e.target.value))}
+              />
+            </div>
+
+            <div className="settings-grid">
+              <button
+                className="mode-btn"
+                onClick={() =>
+                  engineRef.current?.setControlMode(
+                    ui.snapshot.controlMode === 'novice' ? 'expert' : 'novice'
+                  )
+                }
+              >
+                Controls: {ui.snapshot.controlMode === 'novice' ? 'NOVICE' : 'EXPERT 6DOF'}
               </button>
-              <button className="mode-btn" onClick={() => engineRef.current?.setControlMode(ui?.snapshot.controlMode === 'novice' ? 'expert' : 'novice')}>
-                Toggle Controls ({ui?.snapshot.controlMode === 'novice' ? 'Current: Novice' : 'Current: Expert'})
+              <button className="mode-btn" onClick={handleCycleQuality}>
+                Graphics: {ui.quality === 'high' ? 'HIGH (N8AO)' : ui.quality === 'medium' ? 'MED' : 'LOW'}
+              </button>
+              <button className="mode-btn" onClick={handleToggleMouseSteering}>
+                Mouse Steer: {mouseSteering ? 'ON' : 'OFF'}
+              </button>
+              <button className="mode-btn" onClick={() => setShowTouch((v) => !v)}>
+                Touch Controls: {showTouch ? 'ON' : 'OFF'}
+              </button>
+              <button className="mode-btn" onClick={handleToggleMute}>
+                Audio: {muted ? 'MUTED' : 'ON'}
+              </button>
+              <button className="mode-btn" onClick={() => void handleToggleFullscreen()}>
+                {isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              </button>
+            </div>
+
+            <div className="mode-row" style={{ marginTop: 14 }}>
+              <button className="launch-btn" style={{ marginTop: 0 }} onClick={() => engineRef.current?.togglePause()}>
+                RESUME SORTIE
               </button>
               <button className="mode-btn" onClick={handleStart}>
                 RESTART MISSION

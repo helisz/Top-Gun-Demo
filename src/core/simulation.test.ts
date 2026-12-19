@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { computeAiControl } from './ai';
 import { AIRCRAFT_SPECS } from './aircraft';
 import { findBestLockTarget, stepMissiles } from './combat';
-import { applyDeadzone } from './input/InputManager';
+import { applyDeadzone, applyStickCurve } from './input/InputManager';
 import { FixedTimestepLoop } from './loop';
-import { forwardFromQuat, quatFromEulerYXZ, quatIdentity } from './math';
+import { forwardFromQuat, quatFromEulerYXZ, quatIdentity, rightFromQuat, upFromQuat } from './math';
 import { stepAircraftPhysics } from './physics';
 import { GameSimulation } from './simulation';
 import type { ControlFrame, MissileEntity } from './types';
@@ -29,12 +29,20 @@ describe('FixedTimestepLoop', () => {
   });
 });
 
-describe('Input deadzone', () => {
+describe('Input deadzone & curve', () => {
   it('zeros small stick drift and scales remaining range', () => {
     expect(applyDeadzone(0.05, 0.14)).toBe(0);
     expect(applyDeadzone(-0.1, 0.14)).toBe(0);
     expect(applyDeadzone(1, 0.14)).toBeCloseTo(1, 5);
     expect(applyDeadzone(-0.57, 0.14)).toBeCloseTo(-0.5, 2);
+  });
+
+  it('applies gentle exponential curve near center and reaches full authority at 1', () => {
+    expect(applyStickCurve(0.05, 0.1, 1.35)).toBe(0);
+    const mid = applyStickCurve(0.55, 0.1, 1.35);
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(0.5);
+    expect(applyStickCurve(-1, 0.1, 1.35)).toBeCloseTo(-1, 5);
   });
 });
 
@@ -59,7 +67,41 @@ describe('Flight physics', () => {
     expect(player.afterburner).toBe(true);
   });
 
-  it('supports expert 6DOF roll without auto-leveling', () => {
+  it('banks right smoothly without oscillation in novice mode and auto-levels on release', () => {
+    const sim = new GameSimulation('cn');
+    sim.setupMission('cn', 'playing');
+    const player = sim.getPlayer();
+    player.orientation = quatIdentity();
+
+    let prevRightY = 0;
+    let signFlips = 0;
+    for (let i = 0; i < 120; i++) {
+      stepAircraftPhysics(
+        player,
+        AIRCRAFT_SPECS.long20,
+        { ...neutralInput, roll: 1 },
+        'novice',
+        1 / 60
+      );
+      const r = rightFromQuat(player.orientation);
+      const u = upFromQuat(player.orientation);
+      expect(u.y).toBeGreaterThan(0.4); // never flips upside down
+      if (i > 10 && Math.sign(r.y) !== Math.sign(prevRightY)) signFlips++;
+      prevRightY = r.y;
+    }
+
+    // Right wing should be down (right.y < 0) with zero oscillation
+    expect(rightFromQuat(player.orientation).y).toBeLessThan(-0.4);
+    expect(signFlips).toBe(0);
+
+    // Releasing roll smoothly levels the wings back to horizontal
+    for (let i = 0; i < 120; i++) {
+      stepAircraftPhysics(player, AIRCRAFT_SPECS.long20, neutralInput, 'novice', 1 / 60);
+    }
+    expect(Math.abs(rightFromQuat(player.orientation).y)).toBeLessThan(0.08);
+  });
+
+  it('supports expert 6DOF right roll without auto-leveling', () => {
     const sim = new GameSimulation('us');
     sim.setupMission('us', 'playing');
     const player = sim.getPlayer();
@@ -77,8 +119,8 @@ describe('Flight physics', () => {
 
     const fwd = forwardFromQuat(player.orientation);
     expect(fwd.z).toBeLessThan(-0.9);
-    // Roll angle should have rotated significantly
-    expect(Math.abs(player.orientation.z)).toBeGreaterThan(0.2);
+    // Right wing drops on +roll input (right-hand rule around -Z)
+    expect(rightFromQuat(player.orientation).y).toBeLessThan(-0.3);
   });
 });
 

@@ -7,6 +7,16 @@ export function applyDeadzone(value: number, deadzone = 0.14): number {
   return Math.sign(value) * clamp((abs - deadzone) / (1 - deadzone), 0, 1);
 }
 
+/**
+ * Applies deadzone and a gentle exponential curve so small stick deflections
+ * offer precise aiming while full deflection reaches maximum turn authority.
+ */
+export function applyStickCurve(value: number, deadzone = 0.1, exponent = 1.35): number {
+  const dz = applyDeadzone(value, deadzone);
+  if (dz === 0) return 0;
+  return Math.sign(dz) * Math.pow(Math.abs(dz), exponent);
+}
+
 export interface TouchInputState {
   pitch: number;
   roll: number;
@@ -18,6 +28,8 @@ export interface TouchInputState {
 
 export class InputManager {
   invertPitch = false;
+  sensitivity = 1.0;
+  mouseSteering = false;
 
   private keys = new Set<string>();
   private mouseLeftDown = false;
@@ -62,16 +74,15 @@ export class InputManager {
     };
 
     this.boundMouseMove = (e) => {
-      if (!this.attachedElement) return;
-      // Only steer with mouse when right or left button is held, or user moved inside viewport
+      if (!this.attachedElement || !this.mouseSteering) return;
       const rect = this.attachedElement.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-      this.mouseRoll = applyDeadzone(clamp(nx * 1.15, -1, 1), 0.12);
-      this.mousePitch = applyDeadzone(clamp(-ny * 1.15, -1, 1), 0.12);
+      this.mouseRoll = applyStickCurve(clamp(nx * 1.1, -1, 1), 0.12, 1.4);
+      this.mousePitch = applyStickCurve(clamp(-ny * 1.1, -1, 1), 0.12, 1.4);
       this.mouseActive = true;
-      this.mouseDecayTimer = 1.6;
+      this.mouseDecayTimer = 1.4;
     };
 
     this.boundMouseDown = (e) => {
@@ -89,11 +100,40 @@ export class InputManager {
     };
 
     this.boundBlur = () => {
-      this.keys.clear();
-      this.mouseLeftDown = false;
-      this.mouseRightDown = false;
-      this.mouseActive = false;
+      this.reset();
     };
+  }
+
+  reset(): void {
+    this.keys.clear();
+    this.mouseLeftDown = false;
+    this.mouseRightDown = false;
+    this.mousePitch = 0;
+    this.mouseRoll = 0;
+    this.mouseActive = false;
+    this.mouseDecayTimer = 0;
+    this.touchState = {
+      pitch: 0,
+      roll: 0,
+      throttle: 0,
+      fireGun: false,
+      fireMissile: false,
+      switchTarget: false,
+    };
+    this.touchActive = false;
+  }
+
+  setSensitivity(value: number): void {
+    this.sensitivity = clamp(value, 0.3, 2.0);
+  }
+
+  setMouseSteering(enabled: boolean): void {
+    this.mouseSteering = enabled;
+    if (!enabled) {
+      this.mouseActive = false;
+      this.mousePitch = 0;
+      this.mouseRoll = 0;
+    }
   }
 
   attach(element: HTMLElement): void {
@@ -174,9 +214,9 @@ export class InputManager {
       const pads = navigator.getGamepads();
       const pad = pads?.[0] ?? pads?.[1] ?? null;
       if (pad) {
-        gpRoll = applyDeadzone(pad.axes[0] ?? 0, 0.14);
-        gpPitch = applyDeadzone(-(pad.axes[1] ?? 0), 0.14);
-        gpYaw = applyDeadzone(pad.axes[2] ?? 0, 0.18);
+        gpRoll = applyStickCurve(pad.axes[0] ?? 0, 0.14, 1.35);
+        gpPitch = applyStickCurve(-(pad.axes[1] ?? 0), 0.14, 1.35);
+        gpYaw = applyStickCurve(pad.axes[2] ?? 0, 0.18, 1.35);
         const lt = pad.buttons[6]?.value ?? 0;
         const rt = pad.buttons[7]?.value ?? 0;
         gpThrottle = clamp(rt - lt, -1, 1);
@@ -194,7 +234,7 @@ export class InputManager {
       }
     }
 
-    // 3. Combine sources cleanly
+    // 3. Combine sources cleanly (no resting cursor hijacking!)
     let pitch = kbPitch;
     let roll = kbRoll;
     let yaw = kbYaw;
@@ -223,9 +263,9 @@ export class InputManager {
       fireMissile = this.touchState.fireMissile;
       switchTarget = this.touchState.switchTarget;
       source = 'touch';
-    } else if (!kbSteering && this.mouseActive && (this.mouseLeftDown || this.mouseRightDown || Math.hypot(this.mouseRoll, this.mousePitch) > 0.18)) {
-      pitch = this.mousePitch * 0.85;
-      roll = this.mouseRoll * 0.85;
+    } else if (this.mouseSteering && !kbSteering && this.mouseActive) {
+      pitch = this.mousePitch;
+      roll = this.mouseRoll;
       source = 'mouse';
     }
 
@@ -233,10 +273,11 @@ export class InputManager {
       pitch = -pitch;
     }
 
+    const sens = this.sensitivity;
     return {
-      pitch: clamp(pitch, -1, 1),
-      roll: clamp(roll, -1, 1),
-      yaw: clamp(yaw, -1, 1),
+      pitch: clamp(pitch * sens, -1, 1),
+      roll: clamp(roll * sens, -1, 1),
+      yaw: clamp(yaw * sens, -1, 1),
       throttle: clamp(throttle, -1, 1),
       fireGun,
       fireMissile,

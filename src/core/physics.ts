@@ -22,8 +22,8 @@ export function stepAircraftPhysics(
 ): void {
   if (!aircraft.alive) return;
 
-  // Smooth control feel like Ace Combat
-  const smoothRate = 1 - Math.exp(-10 * dt);
+  // Smooth control feel like Ace Combat (prevents snappy camera jerks)
+  const smoothRate = 1 - Math.exp(-8.5 * dt);
   aircraft.pitchInputSmooth = lerp(aircraft.pitchInputSmooth, clamp(input.pitch, -1, 1), smoothRate);
   aircraft.rollInputSmooth = lerp(aircraft.rollInputSmooth, clamp(input.roll, -1, 1), smoothRate);
 
@@ -61,40 +61,50 @@ export function stepAircraftPhysics(
   );
 
   // Turn rates scale slightly with speed (sweet spot near cruise)
-  const turnFactor = clamp(aircraft.speed / spec.cruiseSpeed, 0.72, 1.18);
+  const turnFactor = clamp(aircraft.speed / spec.cruiseSpeed, 0.72, 1.16);
 
   if (controlMode === 'novice') {
-    // Ace Combat Novice: roll auto-levels, steering banks & yaws smoothly in world frame
-    const bankAngle = -rollInput * 0.92; // visual bank
-    const worldYawDelta = -(rollInput * spec.yawRate * 1.55 + yawInput * spec.yawRate * 0.95) * turnFactor * dt;
-    const pitchDelta = pitchInput * spec.pitchRate * 0.92 * turnFactor * dt;
+    // Ace Combat Novice: auto-leveling bank & smooth coordinated world yaw
+    // Right-hand rule around forward (0,0,-1): +angle drops right wing (right.y < 0).
+    const maxBankRad = 0.82; // ~47 deg comfortable bank
+    const desiredBank = rollInput * maxBankRad;
 
+    const worldYawDelta = -(rollInput * spec.yawRate * 1.45 + yawInput * spec.yawRate * 0.9) * turnFactor * dt;
+    const pitchDelta = pitchInput * spec.pitchRate * 0.88 * turnFactor * dt;
+
+    // 1. Apply coordinated world-Y yaw
     const qYaw = quatFromAxisAngle({ x: 0, y: 1, z: 0 }, worldYawDelta);
     aircraft.orientation = normalizeQuat(multiplyQuat(qYaw, aircraft.orientation));
 
+    // 2. Apply local-X pitch (clamped so nose never flips upside down in novice mode)
     const localRight = rightFromQuat(aircraft.orientation);
     const qPitch = quatFromAxisAngle(localRight, pitchDelta);
     const candidate = normalizeQuat(multiplyQuat(qPitch, aircraft.orientation));
     const candFwd = forwardFromQuat(candidate);
-    if (Math.abs(candFwd.y) < 0.92) {
+    if (Math.abs(candFwd.y) < 0.86) {
       aircraft.orientation = candidate;
     }
 
-    // Auto-level roll toward desired bank angle around local forward axis
+    // 3. Measure current bank angle with correct sign (+ = right wing down)
+    // and apply NEGATIVE feedback so wings converge smoothly without oscillating.
     const curRight = rightFromQuat(aircraft.orientation);
     const curUp = upFromQuat(aircraft.orientation);
-    const curRoll = Math.atan2(curRight.y, curUp.y);
-    const rollErr = bankAngle - curRoll;
-    const qLevel = quatFromAxisAngle(forwardFromQuat(aircraft.orientation), rollErr * clamp(6 * dt, 0, 1));
-    aircraft.orientation = normalizeQuat(multiplyQuat(qLevel, aircraft.orientation));
+    const curBank = Math.atan2(-curRight.y, Math.max(curUp.y, 0.05));
+    const bankErr = clamp(desiredBank - curBank, -Math.PI * 0.5, Math.PI * 0.5);
+    const qBank = quatFromAxisAngle(
+      forwardFromQuat(aircraft.orientation),
+      bankErr * clamp(7.5 * dt, 0, 0.45)
+    );
+    aircraft.orientation = normalizeQuat(multiplyQuat(qBank, aircraft.orientation));
   } else {
     // Ace Combat Expert: true quaternion 6DOF pitch/roll/yaw
+    // Right-hand rule around forward (0,0,-1): +rollInput banks right wing down.
     const localFwd = forwardFromQuat(aircraft.orientation);
     const localRight = rightFromQuat(aircraft.orientation);
     const localUp = upFromQuat(aircraft.orientation);
 
-    const qRoll = quatFromAxisAngle(localFwd, -rollInput * spec.rollRate * dt);
-    const qPitch = quatFromAxisAngle(localRight, pitchInput * spec.pitchRate * turnFactor * dt);
+    const qRoll = quatFromAxisAngle(localFwd, rollInput * spec.rollRate * 0.9 * dt);
+    const qPitch = quatFromAxisAngle(localRight, pitchInput * spec.pitchRate * 0.95 * turnFactor * dt);
     const qYaw = quatFromAxisAngle(localUp, -yawInput * spec.yawRate * turnFactor * dt);
 
     aircraft.orientation = normalizeQuat(
@@ -103,20 +113,20 @@ export function stepAircraftPhysics(
   }
 
   // Approximate G-force for camera & HUD feel
-  const gLoad = 1 + Math.abs(pitchInput) * 5.8 + Math.abs(rollInput) * 2.1;
+  const gLoad = 1 + Math.abs(pitchInput) * 5.2 + Math.abs(rollInput) * 1.9;
   aircraft.gForce = lerp(aircraft.gForce, gLoad, clamp(7 * dt, 0, 1));
 
-  // Soft ocean pull-up protection for player if nose dives below floor
-  if (aircraft.position.y < WORLD_CONFIG.minAltitude + 18 && forwardFromQuat(aircraft.orientation).y < -0.15) {
+  // Soft ocean pull-up protection if nose dives below floor
+  if (aircraft.position.y < WORLD_CONFIG.minAltitude + 22 && forwardFromQuat(aircraft.orientation).y < -0.15) {
     const levelDir = { x: fwdBefore.x, y: 0.25, z: fwdBefore.z };
-    aircraft.orientation = rotateTowardDirection(aircraft.orientation, levelDir, 2.2 * dt);
+    aircraft.orientation = rotateTowardDirection(aircraft.orientation, levelDir, 2.0 * dt);
   }
 
   // Soft theater boundary turn-back
   const distXZ = Math.hypot(aircraft.position.x, aircraft.position.z);
   if (distXZ > WORLD_CONFIG.theaterRadius * 0.94) {
     const backDir = { x: -aircraft.position.x, y: 0, z: -aircraft.position.z };
-    aircraft.orientation = rotateTowardDirection(aircraft.orientation, backDir, 1.3 * dt);
+    aircraft.orientation = rotateTowardDirection(aircraft.orientation, backDir, 1.2 * dt);
   }
 
   // Integrate velocity & position
