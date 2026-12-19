@@ -184,6 +184,7 @@ export function App() {
               <span><strong>Gamepad / Touch:</strong> Auto-detected &nbsp;|&nbsp; <strong>Settings:</strong> Invert Y, Sensitivity, Camera, Graphics &amp; Fullscreen in Pause Menu</span>
             </div>
           </div>
+          <div className="menu-version">{__BUILD_VERSION__}</div>
         </div>
       )}
 
