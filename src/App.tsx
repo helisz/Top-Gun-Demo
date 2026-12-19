@@ -3,7 +3,7 @@ import { AIRCRAFT_SPECS } from './core/aircraft';
 import type { TouchInputState } from './core/input/InputManager';
 import { computeMissionRank, getMissionById, MISSIONS } from './core/missions';
 import { loadSaveData, saveMissionResult, savePrefs, type SaveData } from './core/storage';
-import type { ControlMode, FactionId, SpwType, TimeOfDay } from './core/types';
+import type { ControlMode, Difficulty, FactionId, SpwType, TimeOfDay } from './core/types';
 import { SPW_SPECS } from './core/types';
 import { GameEngine, type EngineUiPayload } from './engine/GameEngine';
 import type { QualityTier } from './engine/postfx/PostFxPipeline';
@@ -13,6 +13,7 @@ import { TouchControls } from './ui/touch/TouchControls';
 
 const QUALITY_ORDER: QualityTier[] = ['low', 'medium', 'high'];
 const TIME_ORDER: TimeOfDay[] = ['day', 'sunset'];
+const DIFFICULTY_ORDER: Difficulty[] = ['easy', 'normal', 'hard'];
 
 type MenuScreen = 'title' | 'mission' | 'hangar' | 'options';
 
@@ -30,26 +31,44 @@ export function App() {
 
   const [selectedFaction, setSelectedFaction] = useState<FactionId>(initialSave.prefs.faction ?? 'cn');
   const [selectedMode, setSelectedMode] = useState<ControlMode>(initialSave.prefs.controlMode ?? 'novice');
-  const [selectedMissionId, setSelectedMissionId] = useState<string>(MISSIONS[0].id);
+  const [difficulty, setDifficulty] = useState<Difficulty>(initialSave.prefs.difficulty ?? 'normal');
+  const [selectedMissionId, setSelectedMissionId] = useState<string>(initialSave.prefs.missionId ?? MISSIONS[0].id);
   const [selectedSpw, setSelectedSpw] = useState<SpwType>(initialSave.prefs.spw ?? 'qaam');
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(initialSave.prefs.muted ?? false);
   const [sensitivity, setSensitivity] = useState(initialSave.prefs.sensitivity ?? 0.85);
   const [uiScale, setUiScale] = useState(initialSave.prefs.uiScale ?? 0.9);
+  const [fov, setFov] = useState(initialSave.prefs.fov ?? 75);
   const [invertPitch, setInvertPitch] = useState(initialSave.prefs.invertPitch ?? false);
-  const [mouseSteering, setMouseSteering] = useState(false);
+  const [mouseSteering, setMouseSteering] = useState(initialSave.prefs.mouseSteering ?? false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [showTouch, setShowTouch] = useState(() =>
-    typeof window !== 'undefined' &&
-    ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 768)
-  );
+  const [showTouch, setShowTouch] = useState(() => {
+    if (initialSave.prefs.showTouch !== undefined) return initialSave.prefs.showTouch;
+    return (
+      typeof window !== 'undefined' &&
+      ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 768)
+    );
+  });
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const engine = new GameEngine(el, (payload) => setUi(payload));
-    engine.setSensitivity(initialSave.prefs.sensitivity ?? 0.85);
-    engine.setInvertPitch(initialSave.prefs.invertPitch ?? false);
-    engine.setMouseSteering(false);
+    const prefs = initialSave.prefs;
+
+    // Restore all persisted preferences into the engine on mount
+    engine.setSensitivity(prefs.sensitivity ?? 0.85);
+    engine.setInvertPitch(prefs.invertPitch ?? false);
+    engine.setMouseSteering(prefs.mouseSteering ?? false);
+    engine.setBaseFov(prefs.fov ?? 75);
+    engine.setDifficulty(prefs.difficulty ?? 'normal');
+    engine.setControlMode(prefs.controlMode ?? 'novice');
+    engine.setMuted(prefs.muted ?? false);
+    if (prefs.cameraMode) engine.setCameraMode(prefs.cameraMode);
+    if (prefs.quality) engine.setQuality(prefs.quality);
+    if (prefs.timeOfDay === 'day' || prefs.timeOfDay === 'sunset') {
+      engine.setTimeOfDay(prefs.timeOfDay);
+    }
+
     engineRef.current = engine;
 
     const onKey = (e: KeyboardEvent) => {
@@ -73,7 +92,7 @@ export function App() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, [initialSave.prefs.invertPitch, initialSave.prefs.sensitivity]);
+  }, [initialSave.prefs]);
 
   const phase = ui?.snapshot.phase ?? 'menu';
 
@@ -94,16 +113,38 @@ export function App() {
     setSaveData(updated);
   }, [phase, ui]);
 
+  const handleSelectMission = useCallback((id: string) => {
+    setSelectedMissionId(id);
+    savePrefs({ missionId: id });
+  }, []);
+
+  const handleSelectFaction = useCallback((f: FactionId) => {
+    setSelectedFaction(f);
+    savePrefs({ faction: f });
+  }, []);
+
+  const handleSelectSpw = useCallback((spw: SpwType) => {
+    setSelectedSpw(spw);
+    savePrefs({ spw });
+  }, []);
+
   const handleStart = useCallback(
     (missionOverride?: string) => {
       const mId = missionOverride ?? selectedMissionId;
       recordedVictoryRef.current = null;
       setPauseOptionsOpen(false);
-      savePrefs({ faction: selectedFaction, controlMode: selectedMode, spw: selectedSpw });
+      savePrefs({
+        missionId: mId,
+        faction: selectedFaction,
+        controlMode: selectedMode,
+        difficulty,
+        spw: selectedSpw,
+      });
       setSelectedMissionId(mId);
+      engineRef.current?.setDifficulty(difficulty);
       engineRef.current?.startGame(selectedFaction, selectedMode, mId, selectedSpw);
     },
-    [selectedFaction, selectedMissionId, selectedMode, selectedSpw]
+    [difficulty, selectedFaction, selectedMissionId, selectedMode, selectedSpw]
   );
 
   const handleReturnToTitle = useCallback(() => {
@@ -125,6 +166,7 @@ export function App() {
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev;
+      savePrefs({ muted: next });
       engineRef.current?.setMuted(next);
       return next;
     });
@@ -141,6 +183,22 @@ export function App() {
     const clamped = Math.max(0.7, Math.min(1.3, value));
     setUiScale(clamped);
     savePrefs({ uiScale: clamped });
+  }, []);
+
+  const handleFovChange = useCallback((value: number) => {
+    const clamped = Math.max(60, Math.min(100, Math.round(value)));
+    setFov(clamped);
+    savePrefs({ fov: clamped });
+    engineRef.current?.setBaseFov(clamped);
+  }, []);
+
+  const handleCycleDifficulty = useCallback(() => {
+    setDifficulty((prev) => {
+      const next = DIFFICULTY_ORDER[(DIFFICULTY_ORDER.indexOf(prev) + 1) % DIFFICULTY_ORDER.length];
+      savePrefs({ difficulty: next });
+      engineRef.current?.setDifficulty(next);
+      return next;
+    });
   }, []);
 
   const handleToggleControlMode = useCallback(() => {
@@ -161,10 +219,27 @@ export function App() {
     });
   }, []);
 
+  const handleToggleCameraMode = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine || !ui) return;
+    const next = ui.cameraMode === 'cockpit' ? 'chase' : 'cockpit';
+    savePrefs({ cameraMode: next });
+    engine.setCameraMode(next);
+  }, [ui]);
+
   const handleToggleMouseSteering = useCallback(() => {
     setMouseSteering((prev) => {
       const next = !prev;
+      savePrefs({ mouseSteering: next });
       engineRef.current?.setMouseSteering(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleTouch = useCallback(() => {
+    setShowTouch((prev) => {
+      const next = !prev;
+      savePrefs({ showTouch: next });
       return next;
     });
   }, []);
@@ -172,15 +247,17 @@ export function App() {
   const handleCycleQuality = useCallback(() => {
     const engine = engineRef.current;
     if (!engine || !ui) return;
-    const idx = QUALITY_ORDER.indexOf(ui.quality);
-    engine.setQuality(QUALITY_ORDER[(idx + 1) % QUALITY_ORDER.length]);
+    const next = QUALITY_ORDER[(QUALITY_ORDER.indexOf(ui.quality) + 1) % QUALITY_ORDER.length];
+    savePrefs({ quality: next });
+    engine.setQuality(next);
   }, [ui]);
 
   const handleCycleTime = useCallback(() => {
     const engine = engineRef.current;
     if (!engine || !ui) return;
-    const idx = TIME_ORDER.indexOf(ui.snapshot.timeOfDay);
-    engine.setTimeOfDay(TIME_ORDER[(idx + 1) % TIME_ORDER.length]);
+    const next = TIME_ORDER[(TIME_ORDER.indexOf(ui.snapshot.timeOfDay) + 1) % TIME_ORDER.length];
+    savePrefs({ timeOfDay: next });
+    engine.setTimeOfDay(next);
   }, [ui]);
 
   const handleToggleFullscreen = useCallback(async () => {
@@ -262,6 +339,8 @@ export function App() {
               <OptionsPanel
                 sensitivity={sensitivity}
                 uiScale={uiScale}
+                fov={fov}
+                difficulty={difficulty}
                 controlMode={selectedMode}
                 invertPitch={invertPitch}
                 cameraMode={ui.cameraMode}
@@ -273,13 +352,15 @@ export function App() {
                 isFullscreen={isFullscreen}
                 onSensitivityChange={handleSensitivityChange}
                 onUiScaleChange={handleUiScaleChange}
+                onFovChange={handleFovChange}
+                onCycleDifficulty={handleCycleDifficulty}
                 onToggleControlMode={handleToggleControlMode}
                 onToggleInvertPitch={handleToggleInvertPitch}
-                onToggleCameraMode={() => engineRef.current?.toggleCameraMode()}
+                onToggleCameraMode={handleToggleCameraMode}
                 onCycleTime={handleCycleTime}
                 onCycleQuality={handleCycleQuality}
                 onToggleMouseSteering={handleToggleMouseSteering}
-                onToggleTouch={() => setShowTouch((v) => !v)}
+                onToggleTouch={handleToggleTouch}
                 onToggleMute={handleToggleMute}
                 onToggleFullscreen={() => void handleToggleFullscreen()}
                 onBack={() => setMenuScreen('title')}
@@ -298,7 +379,7 @@ export function App() {
                       <button
                         key={m.id}
                         className={`choice-card mission-card ${selectedMissionId === m.id ? 'active' : ''}`}
-                        onClick={() => setSelectedMissionId(m.id)}
+                        onClick={() => handleSelectMission(m.id)}
                       >
                         <div className="card-top">
                           <span>{m.code}</span>
@@ -336,7 +417,7 @@ export function App() {
                 <div className="choice-grid">
                   <button
                     className={`choice-card ${selectedFaction === 'cn' ? 'active cn' : ''}`}
-                    onClick={() => setSelectedFaction('cn')}
+                    onClick={() => handleSelectFaction('cn')}
                   >
                     <div className="card-title">{AIRCRAFT_SPECS.long20.name}</div>
                     <div className="card-meta">{AIRCRAFT_SPECS.long20.squadron}</div>
@@ -344,7 +425,7 @@ export function App() {
                   </button>
                   <button
                     className={`choice-card ${selectedFaction === 'us' ? 'active us' : ''}`}
-                    onClick={() => setSelectedFaction('us')}
+                    onClick={() => handleSelectFaction('us')}
                   >
                     <div className="card-title">{AIRCRAFT_SPECS.raptorX.name}</div>
                     <div className="card-meta">{AIRCRAFT_SPECS.raptorX.squadron}</div>
@@ -358,7 +439,7 @@ export function App() {
                     <button
                       key={spw}
                       className={`choice-card ${selectedSpw === spw ? 'active spw-active' : ''}`}
-                      onClick={() => setSelectedSpw(spw)}
+                      onClick={() => handleSelectSpw(spw)}
                     >
                       <div className="card-title">{SPW_SPECS[spw].name} ×{SPW_SPECS[spw].maxAmmo}</div>
                       <div className="card-meta">{SPW_SPECS[spw].label}</div>
@@ -371,13 +452,19 @@ export function App() {
                 <div className="action-row two-col">
                   <button
                     className={`btn btn-secondary ${selectedMode === 'novice' ? 'active' : ''}`}
-                    onClick={() => setSelectedMode('novice')}
+                    onClick={() => {
+                      setSelectedMode('novice');
+                      savePrefs({ controlMode: 'novice' });
+                    }}
                   >
                     NOVICE (AUTO-LEVEL)
                   </button>
                   <button
                     className={`btn btn-secondary ${selectedMode === 'expert' ? 'active' : ''}`}
-                    onClick={() => setSelectedMode('expert')}
+                    onClick={() => {
+                      setSelectedMode('expert');
+                      savePrefs({ controlMode: 'expert' });
+                    }}
                   >
                     EXPERT (FULL 6DOF)
                   </button>
@@ -409,6 +496,8 @@ export function App() {
               <OptionsPanel
                 sensitivity={sensitivity}
                 uiScale={uiScale}
+                fov={fov}
+                difficulty={difficulty}
                 controlMode={ui.snapshot.controlMode}
                 invertPitch={invertPitch}
                 cameraMode={ui.cameraMode}
@@ -420,13 +509,15 @@ export function App() {
                 isFullscreen={isFullscreen}
                 onSensitivityChange={handleSensitivityChange}
                 onUiScaleChange={handleUiScaleChange}
+                onFovChange={handleFovChange}
+                onCycleDifficulty={handleCycleDifficulty}
                 onToggleControlMode={handleToggleControlMode}
                 onToggleInvertPitch={handleToggleInvertPitch}
-                onToggleCameraMode={() => engineRef.current?.toggleCameraMode()}
+                onToggleCameraMode={handleToggleCameraMode}
                 onCycleTime={handleCycleTime}
                 onCycleQuality={handleCycleQuality}
                 onToggleMouseSteering={handleToggleMouseSteering}
-                onToggleTouch={() => setShowTouch((v) => !v)}
+                onToggleTouch={handleToggleTouch}
                 onToggleMute={handleToggleMute}
                 onToggleFullscreen={() => void handleToggleFullscreen()}
                 onBack={() => setPauseOptionsOpen(false)}

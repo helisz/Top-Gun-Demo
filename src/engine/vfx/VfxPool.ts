@@ -7,6 +7,7 @@ interface Particle {
   maxLife: number;
   startScale: number;
   endScale: number;
+  startOpacity: number;
 }
 
 export class VfxPool {
@@ -19,11 +20,17 @@ export class VfxPool {
     scene.add(this.group);
   }
 
-  spawnSmoke(pos: { x: number; y: number; z: number }, scale = 2.6, life = 0.85, color = 0xe2e8f0): void {
+  spawnSmoke(
+    pos: { x: number; y: number; z: number },
+    scale = 2.6,
+    life = 0.85,
+    color = 0xe2e8f0,
+    startOpacity = 0.52
+  ): void {
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.55,
+      opacity: startOpacity,
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(this.smokeGeo, mat);
@@ -34,14 +41,15 @@ export class VfxPool {
     this.particles.push({
       mesh,
       vel: new THREE.Vector3(
-        (Math.random() - 0.5) * 4,
-        (Math.random() - 0.3) * 4,
-        (Math.random() - 0.5) * 4
+        (Math.random() - 0.5) * 3,
+        (Math.random() - 0.3) * 3,
+        (Math.random() - 0.5) * 3
       ),
       life,
       maxLife: life,
       startScale: scale,
-      endScale: scale * 2.8,
+      endScale: scale * 2.2,
+      startOpacity,
     });
   }
 
@@ -69,6 +77,7 @@ export class VfxPool {
         maxLife: life,
         startScale: isMissile ? 3.5 : 1.5,
         endScale: 0.1,
+        startOpacity: 0.92,
       });
     }
   }
@@ -95,6 +104,7 @@ export class VfxPool {
         maxLife: 1.6,
         startScale: 2.8,
         endScale: 0.6,
+        startOpacity: 0.98,
       });
     }
   }
@@ -125,6 +135,7 @@ export class VfxPool {
         maxLife: 1.25,
         startScale: 8,
         endScale: 34,
+        startOpacity: 0.92,
       });
     }
 
@@ -164,7 +175,7 @@ export class VfxPool {
       p.mesh.scale.setScalar(scale);
 
       const mat = p.mesh.material as THREE.MeshBasicMaterial;
-      mat.opacity = Math.max(0, (1 - t) * 0.88);
+      mat.opacity = Math.max(0, (1 - t) * p.startOpacity);
     }
 
     // Keep particle count bounded for smooth mobile FPS

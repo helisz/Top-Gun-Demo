@@ -3,7 +3,7 @@ import { AIRCRAFT_SPECS } from '../core/aircraft';
 import { InputManager, type TouchInputState } from '../core/input/InputManager';
 import { FixedTimestepLoop } from '../core/loop';
 import { GameSimulation } from '../core/simulation';
-import type { CameraMode, ControlMode, FactionId, HudSnapshot, SpwType, TimeOfDay } from '../core/types';
+import type { CameraMode, ControlMode, Difficulty, FactionId, HudSnapshot, SpwType, TimeOfDay } from '../core/types';
 import { AudioEngine } from './audio/AudioEngine';
 import { loadJetModelWithFallback } from './models/gltfLoader';
 import { createProceduralJet, type JetVisual } from './models/proceduralJet';
@@ -57,26 +57,35 @@ export class GameEngine {
   private prevQuat = new Map<string, THREE.Quaternion>();
   private shipVisuals = new Map<string, THREE.Group>();
   private bulletMeshes = new Map<number, THREE.Mesh>();
-  private missileMeshes = new Map<number, THREE.Mesh>();
+  private missileMeshes = new Map<number, THREE.Object3D>();
 
   private bulletGeo = new THREE.BoxGeometry(0.42, 0.42, 7.5);
   private bulletMatPlayer = new THREE.MeshBasicMaterial({ color: 0xfef08a });
   private bulletMatEnemy = new THREE.MeshBasicMaterial({ color: 0xf87171 });
 
-  private missileGeo = new THREE.CylinderGeometry(0.28, 0.34, 4.4, 8);
+  private missileGeo = new THREE.CylinderGeometry(0.24, 0.3, 4.4, 8);
   private missileMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.4, roughness: 0.3 });
   private spwMissileMat = new THREE.MeshStandardMaterial({
     color: 0xfbbf24,
     emissive: 0x92400e,
-    emissiveIntensity: 0.45,
+    emissiveIntensity: 0.35,
     metalness: 0.5,
     roughness: 0.25,
+  });
+  private missilePlumeGeo = new THREE.ConeGeometry(0.24, 2.2, 8);
+  private missilePlumeMat = new THREE.MeshBasicMaterial({
+    color: 0xffd28a,
+    transparent: true,
+    opacity: 0.52,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
   });
 
   private camPos = new THREE.Vector3(0, 540, 1020);
   private camLook = new THREE.Vector3(0, 520, 940);
-  private camDist = 14.0;
-  private camHeight = 2.9;
+  private camDist = 20.5;
+  private camHeight = 4.2;
+  private baseFov = 75;
   private playerRenderPos = new THREE.Vector3();
   private playerRenderQuat = new THREE.Quaternion();
   private cameraMode: CameraMode = 'chase';
@@ -100,6 +109,8 @@ export class GameEngine {
     this.container = container;
     this.onUpdate = onUpdate;
     this.missileGeo.rotateX(Math.PI / 2);
+    this.missilePlumeGeo.rotateX(Math.PI / 2);
+    this.missilePlumeGeo.translate(0, 0, 3.2);
 
     this.sim = new GameSimulation('cn');
 
@@ -117,7 +128,7 @@ export class GameEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(64, width / height, 1.5, 16000);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, width / height, 1.5, 16000);
 
     this.env = createPacificEnvironment(this.scene, this.sim.timeOfDay);
     this.vfx = new VfxPool(this.scene);
@@ -206,6 +217,22 @@ export class GameEngine {
 
   setMouseSteering(enabled: boolean): void {
     this.input.setMouseSteering(enabled);
+  }
+
+  setBaseFov(fov: number): void {
+    this.baseFov = Math.max(60, Math.min(100, fov));
+    this.camera.fov = this.baseFov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  setDifficulty(difficulty: Difficulty): void {
+    this.sim.difficulty = difficulty;
+    this.emitUi();
+  }
+
+  setCameraMode(mode: CameraMode): void {
+    this.cameraMode = mode;
+    this.emitUi();
   }
 
   toggleCameraMode(): void {
@@ -371,7 +398,7 @@ export class GameEngine {
           this.input.vibrate(ev.isSpw ? 170 : 120, 0.25, ev.isSpw ? 0.55 : 0.35);
           this.shakeIntensity = Math.max(this.shakeIntensity, ev.isSpw ? 1.8 : 1.3);
         }
-        this.vfx.spawnSmoke(ev.position, ev.isSpw ? 4.0 : 3.2, 0.75, 0xffffff);
+        this.vfx.spawnSmoke(ev.position, ev.isSpw ? 2.4 : 1.9, 0.55, 0xf1f5f9, 0.34);
       } else if (ev.type === 'flare') {
         this.vfx.spawnFlareBurst(ev.position);
         if (ev.ownerId === 'player') {
@@ -461,14 +488,25 @@ export class GameEngine {
       activeMissiles.add(m.id);
       let mesh = this.missileMeshes.get(m.id);
       if (!mesh) {
-        mesh = new THREE.Mesh(this.missileGeo, m.isSpw ? this.spwMissileMat : this.missileMat);
-        this.scene.add(mesh);
-        this.missileMeshes.set(m.id, mesh);
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(this.missileGeo, m.isSpw ? this.spwMissileMat : this.missileMat);
+        const plume = new THREE.Mesh(this.missilePlumeGeo, this.missilePlumeMat);
+        g.add(body);
+        g.add(plume);
+        this.scene.add(g);
+        this.missileMeshes.set(m.id, g);
+        mesh = g;
       }
       mesh.position.set(m.position.x, m.position.y, m.position.z);
       mesh.quaternion.set(m.orientation.x, m.orientation.y, m.orientation.z, m.orientation.w);
       if (emitTrail) {
-        this.vfx.spawnSmoke(m.position, m.isSpw ? 2.8 : 2.2, 0.78, m.isSpw ? 0xfef3c7 : 0xe2e8f0);
+        this.vfx.spawnSmoke(
+          m.position,
+          m.isSpw ? 1.35 : 1.05,
+          0.5,
+          m.isSpw ? 0xfef3c7 : 0xe2e8f0,
+          0.24
+        );
       }
     }
     for (const [id, mesh] of this.missileMeshes.entries()) {
@@ -505,16 +543,16 @@ export class GameEngine {
       desiredUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat).normalize();
       this.camera.up.copy(desiredUp);
     } else {
-      // Smooth local-frame chase camera (ZERO forward/backward jitter!)
-      const targetDist = player.afterburner ? 16.5 : 14.0;
-      const targetHeight = player.highG ? 2.6 : 2.9;
+      // Balanced Ace Combat chase camera (pulled back comfortably)
+      const targetDist = player.afterburner ? 24.0 : 20.5;
+      const targetHeight = player.highG ? 3.7 : 4.2;
       const offsetAlpha = 1 - Math.exp(-5.0 * dt);
       this.camDist += (targetDist - this.camDist) * offsetAlpha;
       this.camHeight += (targetHeight - this.camHeight) * offsetAlpha;
 
       const chaseOffset = new THREE.Vector3(0, this.camHeight, this.camDist).applyQuaternion(pQuat);
       this.camPos.copy(pPos).add(chaseOffset);
-      const lookOffset = new THREE.Vector3(0, 2.2, -55).applyQuaternion(pQuat);
+      const lookOffset = new THREE.Vector3(0, 2.2, -62).applyQuaternion(pQuat);
       this.camLook.copy(pPos).add(lookOffset);
 
       const jetUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat);
@@ -537,7 +575,10 @@ export class GameEngine {
     this.camera.position.set(this.camPos.x + shakeX, Math.max(8, this.camPos.y + shakeY), this.camPos.z);
     this.camera.lookAt(this.camLook);
 
-    const targetFov = player.afterburner ? 73 : player.highG ? 60 : 63;
+    const targetFov = Math.max(
+      55,
+      Math.min(110, this.baseFov + (player.afterburner ? 9 : player.highG ? -4 : 0))
+    );
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-5 * dt));
       this.camera.updateProjectionMatrix();
@@ -625,6 +666,8 @@ export class GameEngine {
     this.missileGeo.dispose();
     this.missileMat.dispose();
     this.spwMissileMat.dispose();
+    this.missilePlumeGeo.dispose();
+    this.missilePlumeMat.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

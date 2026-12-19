@@ -266,4 +266,17 @@ describe('Mission lifecycle', () => {
     expect(computeMissionRank(m, m.sRankScore * 0.8, m.parTimeSec + 30, 0.8)).toBe('B');
     expect(computeMissionRank(m, 500, m.parTimeSec + 60, 0.2)).toBe('C');
   });
+
+  it('lets player survive 2 enemy missiles on default normal difficulty', () => {
+    const sim = new GameSimulation('cn');
+    sim.setupMission('cn', 'playing');
+    const player = sim.getPlayer();
+    const enemy = sim.aircrafts[1];
+
+    sim.fireMissile(enemy, player.id, false);
+    const dmg = sim.missiles[0].damage;
+    expect(sim.difficulty).toBe('normal');
+    expect(player.maxHp - dmg * 2).toBeGreaterThan(0);
+    expect(player.maxHp - dmg * 3).toBeLessThanOrEqual(0);
+  });
 });

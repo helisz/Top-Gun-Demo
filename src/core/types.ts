@@ -8,6 +8,8 @@ export type CameraMode = 'chase' | 'cockpit';
 
 export type TimeOfDay = 'day' | 'sunset';
 
+export type Difficulty = 'easy' | 'normal' | 'hard';
+
 export type SpwType = 'qaam' | 'agm';
 
 export type MissionType = 'dogfight' | 'strike' | 'boss';
@@ -251,6 +253,30 @@ export const SPW_SPECS: Record<
     turnRate: 2.2,
     damage: 140,
     desc: 'Heavy warhead for naval & surface targets',
+  },
+};
+
+export const DIFFICULTY_SPECS: Record<
+  Difficulty,
+  { label: string; enemyMissileDamage: number; enemyGunDamage: number; enemyMissileCooldown: number }
+> = {
+  easy: {
+    label: 'EASY',
+    enemyMissileDamage: 30,
+    enemyGunDamage: 5,
+    enemyMissileCooldown: 5.5,
+  },
+  normal: {
+    label: 'NORMAL',
+    enemyMissileDamage: 48, // Player HP (105-110) survives 2 hits; 3rd destroys
+    enemyGunDamage: 8,
+    enemyMissileCooldown: 4.2,
+  },
+  hard: {
+    label: 'HARD',
+    enemyMissileDamage: 60, // 2 hits destroy
+    enemyGunDamage: 11,
+    enemyMissileCooldown: 3.1,
   },
 };
 

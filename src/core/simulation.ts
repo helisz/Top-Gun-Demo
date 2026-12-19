@@ -18,6 +18,7 @@ import type {
   BulletEntity,
   ControlFrame,
   ControlMode,
+  Difficulty,
   FactionId,
   GamePhase,
   HudSnapshot,
@@ -28,7 +29,7 @@ import type {
   SurfaceTargetEntity,
   TimeOfDay,
 } from './types';
-import { SPW_SPECS, WORLD_CONFIG } from './types';
+import { DIFFICULTY_SPECS, SPW_SPECS, WORLD_CONFIG } from './types';
 
 export class GameSimulation {
   phase: GamePhase = 'menu';
@@ -36,6 +37,7 @@ export class GameSimulation {
   timeOfDay: TimeOfDay = MISSIONS[0].timeOfDay;
   faction: FactionId = 'cn';
   controlMode: ControlMode = 'novice';
+  difficulty: Difficulty = 'normal';
   spwType: SpwType = 'qaam';
   aircrafts: AircraftEntity[] = [];
   surfaceTargets: SurfaceTargetEntity[] = [];
@@ -336,7 +338,12 @@ export class GameSimulation {
       this.bullets,
       this.aircrafts,
       dt,
-      (b, target) => this.applyDamage(target, WORLD_CONFIG.gunDamage, b.position, false),
+      (b, target) => {
+        const dmg = target.isPlayer
+          ? DIFFICULTY_SPECS[this.difficulty].enemyGunDamage
+          : WORLD_CONFIG.gunDamage;
+        this.applyDamage(target, dmg, b.position, false);
+      },
       this.surfaceTargets,
       (b, surf) => this.applySurfaceDamage(surf, WORLD_CONFIG.gunDamage * 1.1, b.position, false)
     );
@@ -453,8 +460,9 @@ export class GameSimulation {
       return;
     }
 
+    const diffSpec = DIFFICULTY_SPECS[this.difficulty];
     shooter.missiles = Math.max(0, shooter.missiles - 1);
-    shooter.missileCooldown = shooter.isPlayer ? 0.55 : 4.2;
+    shooter.missileCooldown = shooter.isPlayer ? 0.55 : diffSpec.enemyMissileCooldown;
     const fwd = forwardFromQuat(shooter.orientation);
     const spawnPos = addVec3(shooter.position, scaleVec3(fwd, 12));
     this.missiles.push({
@@ -468,7 +476,7 @@ export class GameSimulation {
       speed: shooter.isPlayer ? WORLD_CONFIG.missileSpeed : WORLD_CONFIG.missileSpeed * 0.72,
       life: WORLD_CONFIG.missileLife,
       turnRate: shooter.isPlayer ? WORLD_CONFIG.missileTurnRate : WORLD_CONFIG.missileTurnRate * 0.62,
-      damage: shooter.isPlayer ? WORLD_CONFIG.missileDamage : 22,
+      damage: shooter.isPlayer ? WORLD_CONFIG.missileDamage : diffSpec.enemyMissileDamage,
     });
     this.events.push({
       type: 'missile_launch',

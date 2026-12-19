@@ -1,10 +1,12 @@
 import React from 'react';
-import type { CameraMode, ControlMode, TimeOfDay } from '../../core/types';
+import type { CameraMode, ControlMode, Difficulty, TimeOfDay } from '../../core/types';
 import type { QualityTier } from '../../engine/postfx/PostFxPipeline';
 
 interface OptionsPanelProps {
   sensitivity: number;
   uiScale: number;
+  fov: number;
+  difficulty: Difficulty;
   controlMode: ControlMode;
   invertPitch: boolean;
   cameraMode: CameraMode;
@@ -16,6 +18,8 @@ interface OptionsPanelProps {
   isFullscreen: boolean;
   onSensitivityChange: (v: number) => void;
   onUiScaleChange: (v: number) => void;
+  onFovChange: (v: number) => void;
+  onCycleDifficulty: () => void;
   onToggleControlMode: () => void;
   onToggleInvertPitch: () => void;
   onToggleCameraMode: () => void;
@@ -31,6 +35,8 @@ interface OptionsPanelProps {
 export const OptionsPanel: React.FC<OptionsPanelProps> = ({
   sensitivity,
   uiScale,
+  fov,
+  difficulty,
   controlMode,
   invertPitch,
   cameraMode,
@@ -42,6 +48,8 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
   isFullscreen,
   onSensitivityChange,
   onUiScaleChange,
+  onFovChange,
+  onCycleDifficulty,
   onToggleControlMode,
   onToggleInvertPitch,
   onToggleCameraMode,
@@ -88,9 +96,27 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
           value={uiScale}
           onChange={(e) => onUiScaleChange(Number(e.target.value))}
         />
+
+        <div className="slider-row" style={{ marginTop: 10 }}>
+          <label htmlFor="fov-slider">CAMERA FOV</label>
+          <span className="slider-val">{Math.round(fov)}°</span>
+        </div>
+        <input
+          id="fov-slider"
+          className="hud-slider"
+          type="range"
+          min={60}
+          max={100}
+          step={1}
+          value={fov}
+          onChange={(e) => onFovChange(Number(e.target.value))}
+        />
       </div>
 
       <div className="settings-grid">
+        <button className="btn btn-secondary" onClick={onCycleDifficulty}>
+          DIFFICULTY: {difficulty.toUpperCase()}
+        </button>
         <button className="btn btn-secondary" onClick={onToggleControlMode}>
           CONTROLS: {controlMode === 'novice' ? 'NOVICE' : 'EXPERT'}
         </button>
@@ -115,8 +141,8 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
         <button className="btn btn-secondary" onClick={onToggleMute}>
           AUDIO: {muted ? 'MUTED' : 'ON'}
         </button>
-        <button className="btn btn-secondary full-span" onClick={onToggleFullscreen}>
-          {isFullscreen ? 'EXIT FULLSCREEN' : 'ENTER FULLSCREEN'}
+        <button className="btn btn-secondary" onClick={onToggleFullscreen}>
+          {isFullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}
         </button>
       </div>
 

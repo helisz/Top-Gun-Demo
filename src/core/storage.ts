@@ -1,17 +1,26 @@
 import type { MissionRank } from './missions';
-import type { ControlMode, FactionId, SpwType, TimeOfDay } from './types';
+import type { QualityTier } from '../engine/postfx/PostFxPipeline';
+import type { CameraMode, ControlMode, Difficulty, FactionId, SpwType, TimeOfDay } from './types';
 
 export interface SaveData {
   bestRanks: Record<string, MissionRank>;
   bestScores: Record<string, number>;
   prefs: {
+    missionId?: string;
     faction?: FactionId;
     controlMode?: ControlMode;
+    difficulty?: Difficulty;
     spw?: SpwType;
     sensitivity?: number;
     uiScale?: number;
+    fov?: number;
     invertPitch?: boolean;
+    cameraMode?: CameraMode;
     timeOfDay?: TimeOfDay;
+    quality?: QualityTier;
+    mouseSteering?: boolean;
+    showTouch?: boolean;
+    muted?: boolean;
   };
 }
 
