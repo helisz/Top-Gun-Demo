@@ -792,6 +792,18 @@ input {
   background: rgba(94, 242, 182, 0.16);
 }
 
+.hud-chip.look {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.hud-chip.look.active {
+  background: rgba(94, 242, 182, 0.28);
+  border-color: var(--hud);
+  color: #f8fafc;
+}
+
 .hud-alerts {
   position: absolute;
   top: 20%;

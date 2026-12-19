@@ -109,6 +109,9 @@ export class GameEngine {
   private playerRenderPos = new THREE.Vector3();
   private playerRenderQuat = new THREE.Quaternion();
   private cameraMode: CameraMode = 'chase';
+  private orbitActive = false;
+  private orbitYaw = 0;
+  private orbitPitch = 0;
   private shakeIntensity = 0;
   private hitMarkerTimer = 0;
   private hitMarkerType: 'gun' | 'missile' | 'kill' | null = null;
@@ -187,6 +190,9 @@ export class GameEngine {
     this.clearProjectiles();
     this.rebuildWorldVisuals();
     this.shakeIntensity = 0;
+    this.orbitActive = false;
+    this.orbitYaw = 0;
+    this.orbitPitch = 0;
     this.hitMarkerTimer = 0;
     this.hitMarkerType = null;
     this.damageFlash = 0;
@@ -201,6 +207,9 @@ export class GameEngine {
 
   returnToMenu(): void {
     this.input.reset();
+    this.orbitActive = false;
+    this.orbitYaw = 0;
+    this.orbitPitch = 0;
     this.sim.setupMission(this.sim.faction, 'menu', this.sim.mission.id, this.sim.spwType);
     this.env.applyTimeOfDay(this.sim.timeOfDay);
     this.clearProjectiles();
@@ -212,12 +221,25 @@ export class GameEngine {
   togglePause(): void {
     if (this.sim.phase === 'playing') {
       this.sim.phase = 'paused';
+      this.orbitActive = false;
+      this.orbitYaw = 0;
+      this.orbitPitch = 0;
       this.input.reset();
     } else if (this.sim.phase === 'paused') {
       this.sim.phase = 'playing';
       this.input.reset();
     }
     this.emitUi();
+  }
+
+  setOrbitActive(active: boolean): void {
+    this.orbitActive = active;
+  }
+
+  addOrbitDelta(dxPx: number, dyPx: number): void {
+    const sens = 0.0085;
+    this.orbitYaw -= dxPx * sens;
+    this.orbitPitch = Math.max(-1.25, Math.min(1.35, this.orbitPitch + dyPx * sens));
   }
 
   setControlMode(mode: ControlMode): void {
@@ -595,10 +617,22 @@ export class GameEngine {
 
     let desiredUp = new THREE.Vector3(0, 1, 0);
 
+    const isOrbiting =
+      this.sim.phase === 'playing' &&
+      (this.orbitActive || Math.abs(this.orbitYaw) > 0.004 || Math.abs(this.orbitPitch) > 0.004);
+
+    if (!this.orbitActive) {
+      const spring = Math.exp(-8.5 * dt);
+      this.orbitYaw *= spring;
+      this.orbitPitch *= spring;
+      if (Math.abs(this.orbitYaw) <= 0.004) this.orbitYaw = 0;
+      if (Math.abs(this.orbitPitch) <= 0.004) this.orbitPitch = 0;
+    }
+
     const playerVisual = this.jetVisuals.get('player');
     if (playerVisual) {
       playerVisual.root.visible =
-        player.alive && (this.sim.phase !== 'playing' || this.cameraMode === 'chase');
+        player.alive && (this.sim.phase !== 'playing' || this.cameraMode === 'chase' || isOrbiting);
     }
 
     if (this.sim.phase === 'menu') {
@@ -606,6 +640,23 @@ export class GameEngine {
       this.camPos.copy(pPos).add(orbitOffset);
       this.camLook.copy(pPos);
       this.camera.up.lerp(desiredUp, 1 - Math.exp(-5.0 * dt)).normalize();
+    } else if (isOrbiting) {
+      const targetDist = 23.5;
+      this.camDist += (targetDist - this.camDist) * (1 - Math.exp(-8.0 * dt));
+      const baseElev = 0.16;
+      const elev = Math.max(-1.25, Math.min(1.42, baseElev + this.orbitPitch));
+      const cosE = Math.cos(elev);
+      const localOffset = new THREE.Vector3(
+        Math.sin(this.orbitYaw) * cosE * this.camDist,
+        Math.sin(elev) * this.camDist,
+        Math.cos(this.orbitYaw) * cosE * this.camDist
+      ).applyQuaternion(pQuat);
+      this.camPos.copy(pPos).add(localOffset);
+      const focusOffset = new THREE.Vector3(0, 0.8, 0).applyQuaternion(pQuat);
+      this.camLook.copy(pPos).add(focusOffset);
+      const jetUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat);
+      desiredUp = jetUp.lerp(new THREE.Vector3(0, 1, 0), 0.35).normalize();
+      this.camera.up.lerp(desiredUp, 1 - Math.exp(-8.0 * dt)).normalize();
     } else if (this.cameraMode === 'cockpit') {
       const cockpitOffset = new THREE.Vector3(0, 1.2, -5.6).applyQuaternion(pQuat);
       this.camPos.copy(pPos).add(cockpitOffset);

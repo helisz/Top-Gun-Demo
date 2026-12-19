@@ -8,6 +8,8 @@ interface FlightHudProps {
   ui: EngineUiPayload;
   uiScale: number;
   onTogglePause: () => void;
+  onOrbitActive: (active: boolean) => void;
+  onOrbitDelta: (dx: number, dy: number) => void;
 }
 
 function formatTime(sec: number): string {
@@ -16,9 +18,52 @@ function formatTime(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export const FlightHud: React.FC<FlightHudProps> = ({ ui, uiScale, onTogglePause }) => {
+export const FlightHud: React.FC<FlightHudProps> = ({
+  ui,
+  uiScale,
+  onTogglePause,
+  onOrbitActive,
+  onOrbitDelta,
+}) => {
   const { snapshot, markers, leadPip, fps, cameraMode } = ui;
   const { player } = snapshot;
+  const lookPointerRef = React.useRef<{ id: number; x: number; y: number } | null>(null);
+  const [looking, setLooking] = React.useState(false);
+
+  const handleLookDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    lookPointerRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    setLooking(true);
+    onOrbitActive(true);
+  };
+
+  const handleLookMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const state = lookPointerRef.current;
+    if (!state || state.id !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const dx = e.clientX - state.x;
+    const dy = e.clientY - state.y;
+    state.x = e.clientX;
+    state.y = e.clientY;
+    onOrbitDelta(dx, dy);
+  };
+
+  const endLook = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const state = lookPointerRef.current;
+    if (!state || state.id !== e.pointerId) return;
+    e.stopPropagation();
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if capture was already released
+    }
+    lookPointerRef.current = null;
+    setLooking(false);
+    onOrbitActive(false);
+  };
 
   const fwd = forwardFromQuat(player.orientation);
   const right = rightFromQuat(player.orientation);
@@ -169,9 +214,21 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, uiScale, onTogglePause
         </div>
       </div>
 
-      {/* Top Right: Single Clean Pause Button */}
+      {/* Top Right: Orbit LOOK + Pause */}
       <div className="hud-top-right">
-        <button className="hud-chip" onClick={onTogglePause}>
+        <button
+          type="button"
+          className={`hud-chip look ${looking ? 'active' : ''}`}
+          aria-label="Hold and drag to look around aircraft"
+          onPointerDown={handleLookDown}
+          onPointerMove={handleLookMove}
+          onPointerUp={endLook}
+          onPointerCancel={endLook}
+          onLostPointerCapture={endLook}
+        >
+          LOOK
+        </button>
+        <button type="button" className="hud-chip" onClick={onTogglePause}>
           PAUSE
         </button>
       </div>

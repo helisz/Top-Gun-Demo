@@ -307,6 +307,8 @@ export function App() {
             setPauseOptionsOpen(false);
             engineRef.current?.togglePause();
           }}
+          onOrbitActive={(active) => engineRef.current?.setOrbitActive(active)}
+          onOrbitDelta={(dx, dy) => engineRef.current?.addOrbitDelta(dx, dy)}
         />
       )}
 
