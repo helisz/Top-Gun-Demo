@@ -5,6 +5,7 @@ import { FixedTimestepLoop } from '../core/loop';
 import { GameSimulation } from '../core/simulation';
 import type { CameraMode, ControlMode, FactionId, HudSnapshot, SpwType, TimeOfDay } from '../core/types';
 import { AudioEngine } from './audio/AudioEngine';
+import { loadJetModelWithFallback } from './models/gltfLoader';
 import { createProceduralJet, type JetVisual } from './models/proceduralJet';
 import { createProceduralShip } from './models/proceduralShip';
 import { PostFxPipeline, type QualityTier } from './postfx/PostFxPipeline';
@@ -226,6 +227,19 @@ export class GameEngine {
       visual.root.quaternion.set(a.orientation.x, a.orientation.y, a.orientation.z, a.orientation.w);
       this.scene.add(visual.root);
       this.jetVisuals.set(a.id, visual);
+
+      // Asynchronously upgrade to optimized external GLB model when configured
+      void loadJetModelWithFallback(spec, undefined, a.isAce).then((glbVisual) => {
+        if (!glbVisual || this.disposed) return;
+        const current = this.jetVisuals.get(a.id);
+        if (current !== visual) return; // replaced by newer mission rebuild
+        glbVisual.root.position.set(a.position.x, a.position.y, a.position.z);
+        glbVisual.root.quaternion.set(a.orientation.x, a.orientation.y, a.orientation.z, a.orientation.w);
+        glbVisual.root.visible = current.root.visible;
+        this.scene.remove(current.root);
+        this.scene.add(glbVisual.root);
+        this.jetVisuals.set(a.id, glbVisual);
+      });
     }
 
     for (const s of this.sim.surfaceTargets) {
