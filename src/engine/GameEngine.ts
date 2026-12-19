@@ -11,6 +11,7 @@ import { createProceduralShip } from './models/proceduralShip';
 import { PostFxPipeline, type QualityTier } from './postfx/PostFxPipeline';
 import { createPacificEnvironment, type EnvironmentObjects } from './scene/environment';
 import { VfxPool } from './vfx/VfxPool';
+import { WingtipTrails } from './vfx/WingtipTrails';
 
 export interface ProjectedTargetMarker {
   id: string;
@@ -50,6 +51,7 @@ export class GameEngine {
   private env: EnvironmentObjects;
   private postFx: PostFxPipeline;
   private vfx: VfxPool;
+  private trails: WingtipTrails;
   private loop = new FixedTimestepLoop(60, 0.05);
 
   private jetVisuals = new Map<string, JetVisual>();
@@ -132,6 +134,7 @@ export class GameEngine {
 
     this.env = createPacificEnvironment(this.scene, this.sim.timeOfDay, this.renderer);
     this.vfx = new VfxPool(this.scene);
+    this.trails = new WingtipTrails(this.scene);
 
     const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     const defaultQuality: QualityTier = isMobile ? 'low' : 'medium';
@@ -253,6 +256,7 @@ export class GameEngine {
     this.jetVisuals.clear();
     this.prevPos.clear();
     this.prevQuat.clear();
+    this.trails.clear();
     for (const s of this.shipVisuals.values()) this.scene.remove(s);
     this.shipVisuals.clear();
 
@@ -454,6 +458,21 @@ export class GameEngine {
       }
 
       v.updateBurner(timeSec, a.throttleValue, a.afterburner);
+
+      const wingHalf = a.specId === 'long20' ? 6.1 : 6.6;
+      const tailZ = a.specId === 'long20' ? 4.4 : 3.2;
+      const showTrail = a.alive && !(a.isPlayer && this.sim.phase === 'playing' && this.cameraMode === 'cockpit');
+      this.trails.updateAircraft(
+        a.id,
+        v.root.position,
+        v.root.quaternion,
+        wingHalf,
+        tailZ,
+        a.gForce,
+        a.afterburner,
+        showTrail,
+        dt
+      );
     }
 
     for (const s of this.sim.surfaceTargets) {
@@ -659,6 +678,7 @@ export class GameEngine {
     this.input.detach();
     this.audio.dispose();
     this.vfx.dispose();
+    this.trails.dispose();
     this.env.dispose();
     this.postFx.dispose();
     this.bulletGeo.dispose();

@@ -234,58 +234,133 @@ export function createPacificEnvironment(
   ocean.position.y = 0;
   group.add(ocean);
 
-  // Scattered volcanic island silhouettes
-  const islandMat = new THREE.MeshStandardMaterial({
-    color: 0x3b4d3f,
-    roughness: 0.92,
-    metalness: 0.04,
-  });
+  // Procedural FBM terrain islands with elevation/slope vertex colors
+  const createFbmIsland = (radius: number, maxHeight: number, seed: number): THREE.Mesh => {
+    const segs = 28;
+    const geo = new THREE.PlaneGeometry(radius * 2, radius * 2, segs, segs);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.getAttribute('position');
+    const colors = new Float32Array(pos.count * 3);
+
+    const cSand = new THREE.Color(0xc9b58e);
+    const cRock = new THREE.Color(0x5d666e);
+    const cForest = new THREE.Color(0x2f533c);
+    const cRidge = new THREE.Color(0x4b6c4a);
+    const tmp = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const nx = x / radius;
+      const nz = z / radius;
+      const dist = Math.hypot(nx, nz);
+
+      const n1 = Math.sin(nx * 3.1 + seed) * Math.cos(nz * 2.7 - seed * 0.6);
+      const n2 = Math.sin((nx * 5.7 - nz * 4.9) + seed * 1.3) * 0.45;
+      const n3 = Math.cos((nx * 10.3 + nz * 9.1) - seed * 0.9) * 0.2;
+      const ridge = 0.6 + 0.4 * (n1 * 0.55 + n2 * 0.3 + n3 * 0.15);
+
+      const falloff = Math.max(0, 1 - dist * dist * 1.15);
+      const h = falloff * falloff * ridge * maxHeight - (dist > 0.88 ? 14 : 0);
+      pos.setY(i, h);
+
+      const hNorm = Math.max(0, Math.min(1, h / maxHeight));
+      if (hNorm < 0.09) tmp.copy(cSand);
+      else if (hNorm < 0.38) tmp.copy(cForest).lerp(cRock, Math.max(0, (hNorm - 0.15) * 1.4));
+      else if (hNorm < 0.72) tmp.copy(cForest).lerp(cRidge, (hNorm - 0.38) / 0.34);
+      else tmp.copy(cRidge).lerp(cRock, (hNorm - 0.72) / 0.28);
+
+      colors[i * 3] = tmp.r;
+      colors[i * 3 + 1] = tmp.g;
+      colors[i * 3 + 2] = tmp.b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.02,
+    });
+    return new THREE.Mesh(geo, mat);
+  };
+
   const islandSeeds = [
-    { x: -1600, z: -1800, r: 420, h: 165 },
-    { x: 1950, z: -1100, r: 340, h: 130 },
-    { x: -2400, z: 950, r: 520, h: 210 },
-    { x: 1200, z: 2100, r: 380, h: 145 },
-    { x: 250, z: -2900, r: 610, h: 245 },
+    { x: -1600, z: -1800, r: 520, h: 175 },
+    { x: 1950, z: -1100, r: 440, h: 145 },
+    { x: -2400, z: 950, r: 620, h: 225 },
+    { x: 1200, z: 2100, r: 480, h: 155 },
+    { x: 250, z: -2900, r: 720, h: 265 },
   ];
   for (const s of islandSeeds) {
-    const geo = new THREE.ConeGeometry(s.r, s.h, 9);
-    const mesh = new THREE.Mesh(geo, islandMat);
-    mesh.position.set(s.x, s.h * 0.42, s.z);
-    mesh.scale.set(1.2, 1, 0.85);
-    mesh.rotation.y = s.x * 0.01;
+    const mesh = createFbmIsland(s.r, s.h, s.x * 0.013);
+    mesh.position.set(s.x, -4, s.z);
     group.add(mesh);
   }
 
-  // Layered cloud deck clusters
+  // Soft fluffy procedural cloud deck sprites
+  const createCloudTexture = (): THREE.CanvasTexture | null => {
+    if (typeof document === 'undefined') return null;
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, size, size);
+
+    const puffs = [
+      { x: 128, y: 126, r: 78, a: 0.56 },
+      { x: 82, y: 138, r: 58, a: 0.44 },
+      { x: 176, y: 136, r: 60, a: 0.42 },
+      { x: 108, y: 102, r: 54, a: 0.48 },
+      { x: 154, y: 108, r: 50, a: 0.4 },
+      { x: 52, y: 152, r: 40, a: 0.28 },
+      { x: 204, y: 150, r: 42, a: 0.28 },
+    ];
+    for (const p of puffs) {
+      const g = ctx.createRadialGradient(p.x, p.y - p.r * 0.16, p.r * 0.08, p.x, p.y, p.r);
+      g.addColorStop(0, `rgba(255,255,255,${p.a})`);
+      g.addColorStop(0.55, `rgba(240,245,252,${p.a * 0.58})`);
+      g.addColorStop(1, 'rgba(220,232,245,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  const cloudTex = createCloudTexture();
   const clouds = new THREE.Group();
-  const cloudMat = new THREE.MeshStandardMaterial({
-    color: 0xf4f8fc,
-    roughness: 0.95,
-    metalness: 0.0,
+  const cloudMat = new THREE.SpriteMaterial({
+    map: cloudTex ?? undefined,
+    color: 0xfffaf4,
     transparent: true,
     opacity: 0.72,
+    depthWrite: false,
   });
-  const puffGeo = new THREE.IcosahedronGeometry(1, 1);
 
-  for (let i = 0; i < 66; i++) {
+  for (let i = 0; i < 72; i++) {
     const cluster = new THREE.Group();
-    const angle = (i / 66) * Math.PI * 2 + Math.sin(i * 7.3) * 0.4;
-    const radius = 380 + ((i * 197) % 3800);
+    const angle = (i / 72) * Math.PI * 2 + Math.sin(i * 7.3) * 0.4;
+    const radius = 420 + ((i * 211) % 4200);
     const cx = Math.cos(angle) * radius;
     const cz = Math.sin(angle) * radius;
     const cy = 620 + ((i * 89) % 720);
     cluster.position.set(cx, cy, cz);
 
-    const puffs = 3 + (i % 3);
+    const puffs = 2 + (i % 3);
     for (let p = 0; p < puffs; p++) {
-      const puff = new THREE.Mesh(puffGeo, cloudMat);
-      puff.scale.set(
-        90 + ((i * 31 + p * 23) % 115),
-        22 + ((i * 17 + p * 11) % 26),
-        75 + ((i * 29 + p * 19) % 98)
-      );
-      puff.position.set((p - 1.2) * 75, (p % 2) * 14, ((p * 37) % 40) - 20);
-      cluster.add(puff);
+      const sp = new THREE.Sprite(cloudMat);
+      const w = 290 + ((i * 47 + p * 61) % 260);
+      const h = w * (0.42 + ((i + p) % 3) * 0.08);
+      sp.scale.set(w, h, 1);
+      sp.position.set((p - 1) * 110, (p % 2) * 26, ((p * 43) % 60) - 30);
+      cluster.add(sp);
     }
     clouds.add(cluster);
   }
@@ -388,6 +463,8 @@ export function createPacificEnvironment(
       if (pmrem) {
         pmrem.dispose();
       }
+      cloudTex?.dispose();
+      cloudMat.dispose();
       scene.environment = null;
     },
   };
