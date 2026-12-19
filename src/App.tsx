@@ -37,7 +37,7 @@ export function App() {
   const [muted, setMuted] = useState(initialSave.prefs.muted ?? false);
   const [sensitivity, setSensitivity] = useState(initialSave.prefs.sensitivity ?? 0.85);
   const [uiScale, setUiScale] = useState(initialSave.prefs.uiScale ?? 0.9);
-  const [fov, setFov] = useState(initialSave.prefs.fov ?? 75);
+  const [fov, setFov] = useState(initialSave.prefs.fov ?? 52);
   const [invertPitch, setInvertPitch] = useState(initialSave.prefs.invertPitch ?? false);
   const [mouseSteering, setMouseSteering] = useState(initialSave.prefs.mouseSteering ?? false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -59,7 +59,7 @@ export function App() {
     engine.setSensitivity(prefs.sensitivity ?? 0.85);
     engine.setInvertPitch(prefs.invertPitch ?? false);
     engine.setMouseSteering(prefs.mouseSteering ?? false);
-    engine.setBaseFov(prefs.fov ?? 75);
+    engine.setBaseFov(prefs.fov ?? 52);
     engine.setDifficulty(prefs.difficulty ?? 'normal');
     engine.setControlMode(prefs.controlMode ?? 'novice');
     engine.setMuted(prefs.muted ?? false);
@@ -186,7 +186,7 @@ export function App() {
   }, []);
 
   const handleFovChange = useCallback((value: number) => {
-    const clamped = Math.max(60, Math.min(100, Math.round(value)));
+    const clamped = Math.max(40, Math.min(90, Math.round(value)));
     setFov(clamped);
     savePrefs({ fov: clamped });
     engineRef.current?.setBaseFov(clamped);

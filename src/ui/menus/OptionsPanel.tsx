@@ -98,15 +98,15 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
         />
 
         <div className="slider-row" style={{ marginTop: 10 }}>
-          <label htmlFor="fov-slider">CAMERA FOV</label>
+          <label htmlFor="fov-slider">CAMERA FOV (V)</label>
           <span className="slider-val">{Math.round(fov)}°</span>
         </div>
         <input
           id="fov-slider"
           className="hud-slider"
           type="range"
-          min={60}
-          max={100}
+          min={40}
+          max={90}
           step={1}
           value={fov}
           onChange={(e) => onFovChange(Number(e.target.value))}

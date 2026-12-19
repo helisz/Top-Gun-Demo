@@ -83,9 +83,9 @@ export class GameEngine {
 
   private camPos = new THREE.Vector3(0, 540, 1020);
   private camLook = new THREE.Vector3(0, 520, 940);
-  private camDist = 20.5;
-  private camHeight = 4.2;
-  private baseFov = 75;
+  private camDist = 23.0;
+  private camHeight = 3.8;
+  private baseFov = 52;
   private playerRenderPos = new THREE.Vector3();
   private playerRenderQuat = new THREE.Quaternion();
   private cameraMode: CameraMode = 'chase';
@@ -220,7 +220,7 @@ export class GameEngine {
   }
 
   setBaseFov(fov: number): void {
-    this.baseFov = Math.max(60, Math.min(100, fov));
+    this.baseFov = Math.max(40, Math.min(90, fov));
     this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
   }
@@ -543,16 +543,16 @@ export class GameEngine {
       desiredUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat).normalize();
       this.camera.up.copy(desiredUp);
     } else {
-      // Balanced Ace Combat chase camera (pulled back comfortably)
-      const targetDist = player.afterburner ? 24.0 : 20.5;
-      const targetHeight = player.highG ? 3.7 : 4.2;
+      // Ace Combat 7 reference chase framing (~30% screen width, lower-center third)
+      const targetDist = player.afterburner ? 26.5 : 23.0;
+      const targetHeight = player.highG ? 3.3 : 3.8;
       const offsetAlpha = 1 - Math.exp(-5.0 * dt);
       this.camDist += (targetDist - this.camDist) * offsetAlpha;
       this.camHeight += (targetHeight - this.camHeight) * offsetAlpha;
 
       const chaseOffset = new THREE.Vector3(0, this.camHeight, this.camDist).applyQuaternion(pQuat);
       this.camPos.copy(pPos).add(chaseOffset);
-      const lookOffset = new THREE.Vector3(0, 2.2, -62).applyQuaternion(pQuat);
+      const lookOffset = new THREE.Vector3(0, 3.0, -75).applyQuaternion(pQuat);
       this.camLook.copy(pPos).add(lookOffset);
 
       const jetUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat);
@@ -576,8 +576,8 @@ export class GameEngine {
     this.camera.lookAt(this.camLook);
 
     const targetFov = Math.max(
-      55,
-      Math.min(110, this.baseFov + (player.afterburner ? 9 : player.highG ? -4 : 0))
+      38,
+      Math.min(98, this.baseFov + (player.afterburner ? 8 : player.highG ? -3 : 0))
     );
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-5 * dt));
