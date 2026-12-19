@@ -109,6 +109,12 @@ export class AudioEngine {
     noise.start(now);
   }
 
+  playFlare(): void {
+    this.playTone(760, 0.08, 'triangle', 0.22, 180);
+    setTimeout(() => this.playTone(620, 0.08, 'triangle', 0.18, 140), 75);
+    setTimeout(() => this.playTone(540, 0.07, 'triangle', 0.14, 120), 150);
+  }
+
   playLockAcquired(): void {
     this.playTone(1240, 0.09, 'sine', 0.16);
     setTimeout(() => this.playTone(1580, 0.11, 'sine', 0.18), 95);

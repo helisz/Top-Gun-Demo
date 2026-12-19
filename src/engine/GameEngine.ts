@@ -3,7 +3,7 @@ import { AIRCRAFT_SPECS } from '../core/aircraft';
 import { InputManager, type TouchInputState } from '../core/input/InputManager';
 import { FixedTimestepLoop } from '../core/loop';
 import { GameSimulation } from '../core/simulation';
-import type { ControlMode, FactionId, HudSnapshot } from '../core/types';
+import type { CameraMode, ControlMode, FactionId, HudSnapshot } from '../core/types';
 import { AudioEngine } from './audio/AudioEngine';
 import { createProceduralJet, type JetVisual } from './models/proceduralJet';
 import { PostFxPipeline, type QualityTier } from './postfx/PostFxPipeline';
@@ -32,6 +32,7 @@ export interface EngineUiPayload {
   leadPip: { x: number; y: number; visible: boolean } | null;
   fps: number;
   quality: QualityTier;
+  cameraMode: CameraMode;
 }
 
 export class GameEngine {
@@ -60,6 +61,7 @@ export class GameEngine {
 
   private camPos = new THREE.Vector3(0, 540, 1020);
   private camLook = new THREE.Vector3(0, 520, 940);
+  private cameraMode: CameraMode = 'chase';
   private shakeIntensity = 0;
 
   private rafId = 0;
@@ -163,8 +165,17 @@ export class GameEngine {
     this.input.setSensitivity(value);
   }
 
+  setInvertPitch(enabled: boolean): void {
+    this.input.setInvertPitch(enabled);
+  }
+
   setMouseSteering(enabled: boolean): void {
     this.input.setMouseSteering(enabled);
+  }
+
+  toggleCameraMode(): void {
+    this.cameraMode = this.cameraMode === 'chase' ? 'cockpit' : 'chase';
+    this.emitUi();
   }
 
   setTouchInput(partial: Partial<TouchInputState>): void {
@@ -263,6 +274,11 @@ export class GameEngine {
           this.shakeIntensity = Math.max(this.shakeIntensity, 1.3);
         }
         this.vfx.spawnSmoke(ev.position, 3.2, 0.7, 0xffffff);
+      } else if (ev.type === 'flare') {
+        this.vfx.spawnFlareBurst(ev.position);
+        if (ev.ownerId === 'player') {
+          this.audio.playFlare();
+        }
       } else if (ev.type === 'lock_acquired') {
         this.audio.playLockAcquired();
       } else if (ev.type === 'hit') {
@@ -363,10 +379,24 @@ export class GameEngine {
     let desiredLook: THREE.Vector3;
     let desiredUp = new THREE.Vector3(0, 1, 0);
 
+    // Hide player jet mesh in first-person cockpit view
+    const playerVisual = this.jetVisuals.get('player');
+    if (playerVisual) {
+      playerVisual.root.visible =
+        this.sim.getPlayer().alive &&
+        (this.sim.phase !== 'playing' || this.cameraMode === 'chase');
+    }
+
     if (this.sim.phase === 'menu') {
       const orbitOffset = new THREE.Vector3(24, 9, 28).applyQuaternion(pQuat);
       desiredPos = pPos.clone().add(orbitOffset);
       desiredLook = pPos.clone();
+    } else if (this.cameraMode === 'cockpit') {
+      const cockpitOffset = new THREE.Vector3(0, 1.2, -5.6).applyQuaternion(pQuat);
+      desiredPos = pPos.clone().add(cockpitOffset);
+      const lookOffset = new THREE.Vector3(0, 1.0, -120).applyQuaternion(pQuat);
+      desiredLook = pPos.clone().add(lookOffset);
+      desiredUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat).normalize();
     } else {
       const chaseOffset = new THREE.Vector3(0, 6.4, player.afterburner ? 31 : 27).applyQuaternion(pQuat);
       desiredPos = pPos.clone().add(chaseOffset);
@@ -382,8 +412,8 @@ export class GameEngine {
       }
     }
 
-    const posAlpha = 1 - Math.exp(-7.0 * dt);
-    const lookAlpha = 1 - Math.exp(-10.0 * dt);
+    const posAlpha = this.cameraMode === 'cockpit' && this.sim.phase === 'playing' ? 1 : 1 - Math.exp(-7.0 * dt);
+    const lookAlpha = this.cameraMode === 'cockpit' && this.sim.phase === 'playing' ? 1 : 1 - Math.exp(-10.0 * dt);
     this.camPos.lerp(desiredPos, posAlpha);
     this.camLook.lerp(desiredLook, lookAlpha);
 
@@ -397,10 +427,14 @@ export class GameEngine {
     }
 
     this.camera.position.set(this.camPos.x + shakeX, Math.max(8, this.camPos.y + shakeY), this.camPos.z);
-    this.camera.up.lerp(desiredUp, 1 - Math.exp(-5.0 * dt)).normalize();
+    if (this.cameraMode === 'cockpit' && this.sim.phase === 'playing') {
+      this.camera.up.copy(desiredUp);
+    } else {
+      this.camera.up.lerp(desiredUp, 1 - Math.exp(-5.0 * dt)).normalize();
+    }
     this.camera.lookAt(this.camLook);
 
-    const targetFov = player.afterburner ? 73 : 63;
+    const targetFov = player.afterburner ? 73 : player.highG ? 60 : 63;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-5 * dt));
       this.camera.updateProjectionMatrix();
@@ -470,6 +504,7 @@ export class GameEngine {
       leadPip,
       fps: this.currentFps,
       quality: this.postFx.getQuality(),
+      cameraMode: this.cameraMode,
     });
   }
 

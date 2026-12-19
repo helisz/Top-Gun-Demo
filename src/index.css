@@ -441,6 +441,7 @@ body,
 }
 
 .bar-fill.msl { background: #38bdf8; }
+.bar-fill.flr { background: #fbbf24; }
 .bar-fill.hull { background: var(--hud); }
 .bar-fill.danger { background: var(--danger); }
 

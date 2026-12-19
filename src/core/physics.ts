@@ -60,13 +60,22 @@ export function stepAircraftPhysics(
     1
   );
 
+  // Classic Ace Combat High-G turn: airbrake + hard turn trades speed for sharp agility
+  const hardTurn = Math.abs(pitchInput) > 0.45 || Math.abs(rollInput) > 0.45;
+  aircraft.highG = throttleCmd < -0.25 && hardTurn && aircraft.speed > spec.minSpeed * 1.05;
+  const highGBoost = aircraft.highG ? 1.52 : 1.0;
+
   // Turn rates scale slightly with speed (sweet spot near cruise)
-  const turnFactor = clamp(aircraft.speed / spec.cruiseSpeed, 0.72, 1.16);
+  const turnFactor = clamp(aircraft.speed / spec.cruiseSpeed, 0.72, 1.16) * highGBoost;
+
+  if (aircraft.highG) {
+    aircraft.speed = Math.max(spec.minSpeed * 0.92, aircraft.speed - 38 * dt);
+  }
 
   if (controlMode === 'novice') {
     // Ace Combat Novice: auto-leveling bank & smooth coordinated world yaw
     // Right-hand rule around forward (0,0,-1): +angle drops right wing (right.y < 0).
-    const maxBankRad = 0.82; // ~47 deg comfortable bank
+    const maxBankRad = aircraft.highG ? 1.02 : 0.82;
     const desiredBank = rollInput * maxBankRad;
 
     const worldYawDelta = -(rollInput * spec.yawRate * 1.45 + yawInput * spec.yawRate * 0.9) * turnFactor * dt;
@@ -113,7 +122,7 @@ export function stepAircraftPhysics(
   }
 
   // Approximate G-force for camera & HUD feel
-  const gLoad = 1 + Math.abs(pitchInput) * 5.2 + Math.abs(rollInput) * 1.9;
+  const gLoad = 1 + Math.abs(pitchInput) * 5.2 + Math.abs(rollInput) * 1.9 + (aircraft.highG ? 2.6 : 0);
   aircraft.gForce = lerp(aircraft.gForce, gLoad, clamp(7 * dt, 0, 1));
 
   // Soft ocean pull-up protection if nose dives below floor

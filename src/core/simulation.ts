@@ -45,6 +45,7 @@ export class GameSimulation {
   private nextProjId = 1;
   private lastSwitchPressed = false;
   private lastMissilePressed = false;
+  private lastFlarePressed = false;
 
   constructor(faction: FactionId = 'cn') {
     this.setupMission(faction, 'menu');
@@ -61,6 +62,7 @@ export class GameSimulation {
     this.kills = 0;
     this.score = 0;
     this.nextProjId = 1;
+    this.lastFlarePressed = false;
 
     const playerSpec = getPlayerSpec(faction);
     const enemyFaction: FactionId = faction === 'cn' ? 'us' : 'cn';
@@ -94,6 +96,10 @@ export class GameSimulation {
       targetId: null,
       isAce: false,
       gForce: 1,
+      highG: false,
+      flares: WORLD_CONFIG.maxFlares,
+      maxFlares: WORLD_CONFIG.maxFlares,
+      flareCooldown: 0,
       rollInputSmooth: 0,
       pitchInputSmooth: 0,
     };
@@ -133,6 +139,10 @@ export class GameSimulation {
         targetId: 'player',
         isAce: sp.isAce,
         gForce: 1,
+        highG: false,
+        flares: 0,
+        maxFlares: 0,
+        flareCooldown: 0,
         rollInputSmooth: 0,
         pitchInputSmooth: 0,
       });
@@ -182,7 +192,7 @@ export class GameSimulation {
           stepAircraftPhysics(
             player,
             AIRCRAFT_SPECS[player.specId],
-            { pitch: 0.02, roll: 0.16, yaw: 0, throttle: 0.1, fireGun: false, fireMissile: false, switchTarget: false, source: 'keyboard' },
+            { pitch: 0.02, roll: 0.16, yaw: 0, throttle: 0.1, fireGun: false, fireMissile: false, switchTarget: false, deployFlare: false, source: 'keyboard' },
             'novice',
             dt
           );
@@ -207,6 +217,7 @@ export class GameSimulation {
 
       a.gunCooldown = Math.max(0, a.gunCooldown - dt);
       a.missileCooldown = Math.max(0, a.missileCooldown - dt);
+      a.flareCooldown = Math.max(0, a.flareCooldown - dt);
       if (a.missiles < a.maxMissiles) {
         a.missileReloadTimer += dt;
         if (a.missileReloadTimer >= spec.missileReloadSec) {
@@ -226,6 +237,11 @@ export class GameSimulation {
           this.fireMissile(a, a.lockProgress >= 1 ? a.lockTargetId : null);
         }
         this.lastMissilePressed = input.fireMissile;
+
+        if (input.deployFlare && !this.lastFlarePressed && a.flares > 0 && a.flareCooldown <= 0) {
+          this.deployFlares(a);
+        }
+        this.lastFlarePressed = input.deployFlare;
       } else {
         const aiInput = computeAiControl(a, player, this.missiles, dt);
         stepAircraftPhysics(a, spec, aiInput, 'expert', dt);
@@ -347,6 +363,32 @@ export class GameSimulation {
     });
   }
 
+  deployFlares(aircraft: AircraftEntity): void {
+    aircraft.flares = Math.max(0, aircraft.flares - 1);
+    aircraft.flareCooldown = WORLD_CONFIG.flareCooldownSec;
+    this.events.push({
+      type: 'flare',
+      ownerId: aircraft.id,
+      position: cloneVec3(aircraft.position),
+    });
+
+    // Break tracking of incoming enemy missiles within range
+    for (const m of this.missiles) {
+      if (m.targetId === aircraft.id && distanceVec3(m.position, aircraft.position) < WORLD_CONFIG.flareBreakRange) {
+        m.targetId = null;
+      }
+    }
+
+    if (aircraft.isPlayer) {
+      this.pushRadio(
+        aircraft.callsign,
+        'Flares out! Breaking missile lock!',
+        aircraft.faction,
+        2.4
+      );
+    }
+  }
+
   private applyDamage(
     target: AircraftEntity,
     amount: number,
@@ -439,7 +481,13 @@ export class GameSimulation {
         missileReady: player.missiles > 0 && player.missileCooldown <= 0,
         missileReloadPct:
           player.missiles < player.maxMissiles ? player.missileReloadTimer / spec.missileReloadSec : 1,
+        flares: player.flares,
+        maxFlares: player.maxFlares,
+        flareReady: player.flares > 0 && player.flareCooldown <= 0,
+        flareCooldownPct:
+          player.flares <= 0 ? 0 : 1 - Math.min(1, player.flareCooldown / WORLD_CONFIG.flareCooldownSec),
         afterburner: player.afterburner,
+        highG: player.highG,
         gForce: Number(player.gForce.toFixed(1)),
         position: cloneVec3(player.position),
         orientation: cloneQuat(player.orientation),

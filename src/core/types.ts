@@ -4,6 +4,8 @@ export type ControlMode = 'novice' | 'expert';
 
 export type GamePhase = 'menu' | 'playing' | 'paused' | 'victory' | 'defeat';
 
+export type CameraMode = 'chase' | 'cockpit';
+
 export type AiState = 'pursue' | 'evade' | 'pullup' | 'circle';
 
 export interface Vec3 {
@@ -27,6 +29,7 @@ export interface ControlFrame {
   fireGun: boolean;
   fireMissile: boolean;
   switchTarget: boolean;
+  deployFlare: boolean;
   source: 'keyboard' | 'mouse' | 'touch' | 'gamepad' | 'hybrid';
 }
 
@@ -79,6 +82,10 @@ export interface AircraftEntity {
   targetId: string | null;
   isAce: boolean;
   gForce: number;
+  highG: boolean;
+  flares: number;
+  maxFlares: number;
+  flareCooldown: number;
   rollInputSmooth: number;
   pitchInputSmooth: number;
 }
@@ -109,6 +116,7 @@ export interface MissileEntity {
 export type SimEvent =
   | { type: 'gun_fire'; ownerId: string; position: Vec3 }
   | { type: 'missile_launch'; ownerId: string; targetId: string | null; position: Vec3 }
+  | { type: 'flare'; ownerId: string; position: Vec3 }
   | { type: 'hit'; targetId: string; position: Vec3; isMissile: boolean }
   | { type: 'explosion'; targetId: string; position: Vec3; isPlayer: boolean; isAce: boolean }
   | { type: 'lock_acquired'; targetId: string }
@@ -149,7 +157,12 @@ export interface HudSnapshot {
     maxMissiles: number;
     missileReady: boolean;
     missileReloadPct: number;
+    flares: number;
+    maxFlares: number;
+    flareReady: boolean;
+    flareCooldownPct: number;
     afterburner: boolean;
+    highG: boolean;
     gForce: number;
     position: Vec3;
     orientation: Quat;
@@ -183,4 +196,7 @@ export const WORLD_CONFIG = {
   gunLife: 1.5,
   gunDamage: 9,
   gunRange: 1100,
+  maxFlares: 6,
+  flareCooldownSec: 5.5,
+  flareBreakRange: 1400,
 } as const;

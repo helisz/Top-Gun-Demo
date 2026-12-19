@@ -17,6 +17,7 @@ const neutralInput: ControlFrame = {
   fireGun: false,
   fireMissile: false,
   switchTarget: false,
+  deployFlare: false,
   source: 'keyboard',
 };
 
@@ -193,5 +194,51 @@ describe('Mission lifecycle', () => {
     const simUs = new GameSimulation('us');
     expect(simUs.getPlayer().faction).toBe('us');
     expect(simUs.aircrafts.filter((a) => !a.isPlayer).every((e) => e.faction === 'cn')).toBe(true);
+  });
+
+  it('engages High-G turn when braking into a hard turn and boosts G-load', () => {
+    const sim = new GameSimulation('cn');
+    sim.setupMission('cn', 'playing');
+    const player = sim.getPlayer();
+    const startSpeed = player.speed;
+
+    for (let i = 0; i < 30; i++) {
+      stepAircraftPhysics(
+        player,
+        AIRCRAFT_SPECS.long20,
+        { ...neutralInput, throttle: -1, roll: 1 },
+        'novice',
+        1 / 60
+      );
+    }
+
+    expect(player.highG).toBe(true);
+    expect(player.speed).toBeLessThan(startSpeed);
+    expect(player.gForce).toBeGreaterThan(3.5);
+  });
+
+  it('deploys flares that decrement stock and break incoming missile lock', () => {
+    const sim = new GameSimulation('cn');
+    sim.setupMission('cn', 'playing');
+    const player = sim.getPlayer();
+    const startFlares = player.flares;
+
+    sim.missiles.push({
+      id: 99,
+      ownerId: 'enemy-1',
+      faction: 'us',
+      targetId: player.id,
+      position: { x: player.position.x, y: player.position.y, z: player.position.z - 600 },
+      orientation: quatFromEulerYXZ(Math.PI, 0, 0),
+      velocity: { x: 0, y: 0, z: 320 },
+      speed: 320,
+      life: 5,
+      turnRate: 2,
+      damage: 22,
+    });
+
+    sim.deployFlares(player);
+    expect(player.flares).toBe(startFlares - 1);
+    expect(sim.missiles[0].targetId).toBeNull();
   });
 });

@@ -73,6 +73,32 @@ export class VfxPool {
     }
   }
 
+  spawnFlareBurst(pos: { x: number; y: number; z: number }): void {
+    for (let i = 0; i < 12; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 ? 0xffffff : 0xfbbf24,
+        transparent: true,
+        opacity: 0.98,
+      });
+      const mesh = new THREE.Mesh(this.smokeGeo, mat);
+      mesh.position.set(pos.x, pos.y - 1.5, pos.z);
+      this.group.add(mesh);
+      const side = i % 2 === 0 ? 1 : -1;
+      this.particles.push({
+        mesh,
+        vel: new THREE.Vector3(
+          side * (24 + Math.random() * 28),
+          -18 - Math.random() * 14,
+          (Math.random() - 0.5) * 32
+        ),
+        life: 1.15 + Math.random() * 0.45,
+        maxLife: 1.6,
+        startScale: 2.8,
+        endScale: 0.6,
+      });
+    }
+  }
+
   spawnExplosion(pos: { x: number; y: number; z: number }): void {
     // Core fireball
     for (let i = 0; i < 6; i++) {

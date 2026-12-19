@@ -24,6 +24,7 @@ export interface TouchInputState {
   fireGun: boolean;
   fireMissile: boolean;
   switchTarget: boolean;
+  deployFlare: boolean;
 }
 
 export class InputManager {
@@ -46,6 +47,7 @@ export class InputManager {
     fireGun: false,
     fireMissile: false,
     switchTarget: false,
+    deployFlare: false,
   };
   private touchActive = false;
 
@@ -119,8 +121,13 @@ export class InputManager {
       fireGun: false,
       fireMissile: false,
       switchTarget: false,
+      deployFlare: false,
     };
     this.touchActive = false;
+  }
+
+  setInvertPitch(enabled: boolean): void {
+    this.invertPitch = enabled;
   }
 
   setSensitivity(value: number): void {
@@ -168,7 +175,8 @@ export class InputManager {
       Math.abs(this.touchState.throttle) > 0.01 ||
       this.touchState.fireGun ||
       this.touchState.fireMissile ||
-      this.touchState.switchTarget;
+      this.touchState.switchTarget ||
+      this.touchState.deployFlare;
   }
 
   poll(dt: number): ControlFrame {
@@ -199,6 +207,7 @@ export class InputManager {
     const kbGun = this.keys.has('Space');
     const kbMissile = this.keys.has('KeyF') || this.keys.has('KeyM');
     const kbSwitch = this.keys.has('Tab') || this.keys.has('KeyT');
+    const kbFlare = this.keys.has('KeyX') || this.keys.has('KeyR');
 
     // 2. Gamepad API
     let gpPitch = 0;
@@ -208,6 +217,7 @@ export class InputManager {
     let gpGun = false;
     let gpMissile = false;
     let gpSwitch = false;
+    let gpFlare = false;
     let gpActive = false;
 
     if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
@@ -222,6 +232,7 @@ export class InputManager {
         gpThrottle = clamp(rt - lt, -1, 1);
         gpGun = Boolean(pad.buttons[0]?.pressed || pad.buttons[5]?.pressed);
         gpMissile = Boolean(pad.buttons[1]?.pressed || pad.buttons[4]?.pressed);
+        gpFlare = Boolean(pad.buttons[2]?.pressed || pad.buttons[8]?.pressed);
         gpSwitch = Boolean(pad.buttons[3]?.pressed);
         gpActive =
           Math.abs(gpRoll) > 0 ||
@@ -230,6 +241,7 @@ export class InputManager {
           Math.abs(gpThrottle) > 0.05 ||
           gpGun ||
           gpMissile ||
+          gpFlare ||
           gpSwitch;
       }
     }
@@ -242,6 +254,7 @@ export class InputManager {
     let fireGun = kbGun || this.mouseLeftDown;
     let fireMissile = kbMissile || this.mouseRightDown;
     let switchTarget = kbSwitch;
+    let deployFlare = kbFlare;
     let source: ControlFrame['source'] = 'keyboard';
 
     const kbSteering = Math.abs(kbPitch) > 0 || Math.abs(kbRoll) > 0;
@@ -254,6 +267,7 @@ export class InputManager {
       fireGun = fireGun || gpGun;
       fireMissile = fireMissile || gpMissile;
       switchTarget = switchTarget || gpSwitch;
+      deployFlare = deployFlare || gpFlare;
       source = 'gamepad';
     } else if (this.touchActive) {
       pitch = this.touchState.pitch;
@@ -262,6 +276,7 @@ export class InputManager {
       fireGun = this.touchState.fireGun;
       fireMissile = this.touchState.fireMissile;
       switchTarget = this.touchState.switchTarget;
+      deployFlare = this.touchState.deployFlare;
       source = 'touch';
     } else if (this.mouseSteering && !kbSteering && this.mouseActive) {
       pitch = this.mousePitch;
@@ -282,6 +297,7 @@ export class InputManager {
       fireGun,
       fireMissile,
       switchTarget,
+      deployFlare,
       source,
     };
   }

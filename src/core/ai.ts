@@ -35,6 +35,7 @@ export function computeAiControl(
       fireGun: false,
       fireMissile: false,
       switchTarget: false,
+      deployFlare: false,
       source: 'keyboard',
     };
   }
@@ -54,6 +55,7 @@ export function computeAiControl(
       fireGun: false,
       fireMissile: false,
       switchTarget: false,
+      deployFlare: false,
       source: 'keyboard',
     };
   }
@@ -69,6 +71,7 @@ export function computeAiControl(
       fireGun: false,
       fireMissile: false,
       switchTarget: false,
+      deployFlare: false,
       source: 'keyboard',
     };
   }
@@ -106,6 +109,7 @@ export function computeAiControl(
       fireGun: false,
       fireMissile: false,
       switchTarget: false,
+      deployFlare: false,
       source: 'keyboard',
     };
   }
@@ -142,6 +146,7 @@ export function computeAiControl(
     fireGun,
     fireMissile,
     switchTarget: false,
+    deployFlare: false,
     source: 'keyboard',
   };
 }

@@ -84,13 +84,18 @@ export function stepMissiles(
       const target = aircrafts.find((a) => a.id === m.targetId && a.alive);
       if (target) {
         const toTarget = subVec3(target.position, m.position);
-        const dist = distanceVec3(target.position, m.position);
-        // Simple proportional lead guidance
-        const interceptT = Math.min(dist / Math.max(m.speed, 1), 0.8);
-        const aimPoint = addVec3(target.position, scaleVec3(target.velocity, interceptT * 0.55));
+        const dist = Math.max(distanceVec3(target.position, m.position), 1);
+        const losDir = normalizeVec3(toTarget);
+        const relVel = subVec3(m.velocity, target.velocity);
+        const closingSpeed = Math.max(
+          relVel.x * losDir.x + relVel.y * losDir.y + relVel.z * losDir.z,
+          m.speed * 0.45
+        );
+        // Closing-rate Proportional Navigation lead
+        const timeToGo = Math.min(dist / closingSpeed, 1.35);
+        const aimPoint = addVec3(target.position, scaleVec3(target.velocity, timeToGo * 0.72));
         const desiredDir = normalizeVec3(subVec3(aimPoint, m.position));
         m.orientation = rotateTowardDirection(m.orientation, desiredDir, m.turnRate * dt);
-        void toTarget;
       }
     }
 

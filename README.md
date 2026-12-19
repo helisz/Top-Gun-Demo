@@ -22,12 +22,14 @@ An *Ace Combat*-inspired arcade 3D air combat web game built with **React 19, Ty
 | `A` `D` / `←` `→` | Bank / roll left / right |
 | `Q` `E` | Rudder yaw |
 | `Shift` | Afterburner boost |
-| `C` / `Ctrl` | Airbrake |
+| `C` / `Ctrl` | Airbrake (hold with turn for **High-G Turn**) |
 | `Space` / Left Click | Machine gun |
 | `F` / `M` / Right Click | Fire homing missile |
+| `X` / `R` | Deploy countermeasure flares |
+| `V` | Toggle camera view (Chase / HUD View) |
 | `T` / `Tab` | Cycle primary target |
-| `P` / `Esc` | Pause |
-| Gamepad / Touch | Auto-detected (Left stick steer, triggers throttle, face/shoulder buttons fire) |
+| `P` / `Esc` | Pause menu (Invert Y-Axis, Sensitivity, Graphics, Fullscreen, Audio) |
+| Gamepad / Touch | Auto-detected (Left stick steer, triggers throttle, face/shoulder buttons fire/flare) |
 
 ## Tech Stack
 
@@ -57,6 +59,6 @@ npm run build     # Type check + production Vite build
 
 - **Phase 0**: Project scaffolding, fixed-timestep loop, unified input layer, CI build/test ✅
 - **Phase 1 (MVP)**: Playable 3v1 dogfight, procedural jets, VFX, audio, HUD, touch/gamepad support ✅
-- **Phase 2**: High-G turns, flares, cockpit view, proportional navigation missiles, multi-lock & enhanced ace AI
+- **Phase 2**: Invert Y-Axis option, High-G turns, flares, first-person HUD/cockpit camera, closing-rate PN missile guidance & Pause settings ✅
 - **Phase 3**: Enhanced volumetric clouds, ocean shader, day/sunset/night lighting, custom GLB aircraft packs & full audio mixer
 - **Phase 4**: Mission system (dogfight, ground strike, escort, boss duel), hangar loadout, S/A/B/C ranking & save data

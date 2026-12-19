@@ -18,6 +18,7 @@ export function App() {
   const [selectedMode, setSelectedMode] = useState<ControlMode>('novice');
   const [muted, setMuted] = useState(false);
   const [sensitivity, setSensitivity] = useState(0.85);
+  const [invertPitch, setInvertPitch] = useState(false);
   const [mouseSteering, setMouseSteering] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showTouch, setShowTouch] = useState(() =>
@@ -30,12 +31,15 @@ export function App() {
     if (!el) return;
     const engine = new GameEngine(el, (payload) => setUi(payload));
     engine.setSensitivity(0.85);
+    engine.setInvertPitch(false);
     engine.setMouseSteering(false);
     engineRef.current = engine;
 
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape' || e.code === 'KeyP') {
         engine.togglePause();
+      } else if (e.code === 'KeyV') {
+        engine.toggleCameraMode();
       }
     };
     const onFullscreenChange = () => {
@@ -73,6 +77,14 @@ export function App() {
     const clamped = Math.max(0.3, Math.min(2.0, value));
     setSensitivity(clamped);
     engineRef.current?.setSensitivity(clamped);
+  }, []);
+
+  const handleToggleInvertPitch = useCallback(() => {
+    setInvertPitch((prev) => {
+      const next = !prev;
+      engineRef.current?.setInvertPitch(next);
+      return next;
+    });
   }, []);
 
   const handleToggleMouseSteering = useCallback(() => {
@@ -168,8 +180,8 @@ export function App() {
             </button>
 
             <div className="controls-hint">
-              <span><strong>Keyboard:</strong> WASD/Arrows Steer · Shift Afterburner · C Airbrake · Space Gun · F Missile · T Target · P Pause</span>
-              <span><strong>Gamepad / Touch:</strong> Auto-detected &nbsp;|&nbsp; <strong>Settings:</strong> Sensitivity, Graphics, Audio &amp; Fullscreen in Pause Menu</span>
+              <span><strong>Keyboard:</strong> WASD/Arrows Steer · Shift AB · C Brake (+Turn = High-G) · Space Gun · F MSL · X Flare · V View · T Target · P Pause</span>
+              <span><strong>Gamepad / Touch:</strong> Auto-detected &nbsp;|&nbsp; <strong>Settings:</strong> Invert Y, Sensitivity, Camera, Graphics &amp; Fullscreen in Pause Menu</span>
             </div>
           </div>
         </div>
@@ -207,6 +219,12 @@ export function App() {
                 }
               >
                 Controls: {ui.snapshot.controlMode === 'novice' ? 'NOVICE' : 'EXPERT 6DOF'}
+              </button>
+              <button className="mode-btn" onClick={handleToggleInvertPitch}>
+                Invert Y-Axis: {invertPitch ? 'ON' : 'OFF'}
+              </button>
+              <button className="mode-btn" onClick={() => engineRef.current?.toggleCameraMode()}>
+                Camera: {ui.cameraMode === 'cockpit' ? 'HUD VIEW' : 'CHASE'}
               </button>
               <button className="mode-btn" onClick={handleCycleQuality}>
                 Graphics: {ui.quality === 'high' ? 'HIGH (N8AO)' : ui.quality === 'medium' ? 'MED' : 'LOW'}

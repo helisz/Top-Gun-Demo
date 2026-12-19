@@ -97,7 +97,7 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
         <div className="hud-tape right">
           <div className="tape-label">ALT M</div>
           <div className="tape-value">{player.altitudeM}</div>
-          <div className="tape-sub">{player.gForce.toFixed(1)}G</div>
+          <div className="tape-sub">{player.highG ? 'HIGH-G' : `${player.gForce.toFixed(1)}G`}</div>
         </div>
       </div>
 
@@ -122,7 +122,7 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
         </div>
         <div className="stat-row dim">
           <span>{snapshot.controlMode === 'novice' ? 'NOVICE' : 'EXPERT 6DOF'}</span>
-          <span>{snapshot.inputSource.toUpperCase()}</span>
+          <span>{ui.cameraMode === 'cockpit' ? 'HUD VIEW' : 'CHASE'}</span>
           <span>{fps} FPS</span>
         </div>
       </div>
@@ -198,6 +198,15 @@ export const FlightHud: React.FC<FlightHudProps> = ({ ui, onTogglePause }) => {
         </div>
         <div className="bar">
           <div className="bar-fill msl" style={{ width: `${Math.round(player.missileReloadPct * 100)}%` }} />
+        </div>
+        <div className="weapon-row" style={{ marginTop: 8 }}>
+          <span className="label">FLR [X]</span>
+          <span className={`value ${player.flareReady ? 'ready' : ''}`}>
+            {player.flares}/{player.maxFlares}
+          </span>
+        </div>
+        <div className="bar">
+          <div className="bar-fill flr" style={{ width: `${Math.round(player.flareCooldownPct * 100)}%` }} />
         </div>
         <div className="weapon-row" style={{ marginTop: 8 }}>
           <span className="label">HULL</span>
