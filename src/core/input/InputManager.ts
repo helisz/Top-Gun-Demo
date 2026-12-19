@@ -1,0 +1,247 @@
+import { clamp } from '../math';
+import type { ControlFrame } from '../types';
+
+export function applyDeadzone(value: number, deadzone = 0.14): number {
+  const abs = Math.abs(value);
+  if (abs <= deadzone) return 0;
+  return Math.sign(value) * clamp((abs - deadzone) / (1 - deadzone), 0, 1);
+}
+
+export interface TouchInputState {
+  pitch: number;
+  roll: number;
+  throttle: number;
+  fireGun: boolean;
+  fireMissile: boolean;
+  switchTarget: boolean;
+}
+
+export class InputManager {
+  invertPitch = false;
+
+  private keys = new Set<string>();
+  private mouseLeftDown = false;
+  private mouseRightDown = false;
+  private mousePitch = 0;
+  private mouseRoll = 0;
+  private mouseActive = false;
+  private mouseDecayTimer = 0;
+
+  private touchState: TouchInputState = {
+    pitch: 0,
+    roll: 0,
+    throttle: 0,
+    fireGun: false,
+    fireMissile: false,
+    switchTarget: false,
+  };
+  private touchActive = false;
+
+  private boundKeyDown: (e: KeyboardEvent) => void;
+  private boundKeyUp: (e: KeyboardEvent) => void;
+  private boundMouseMove: (e: MouseEvent) => void;
+  private boundMouseDown: (e: MouseEvent) => void;
+  private boundMouseUp: (e: MouseEvent) => void;
+  private boundContextMenu: (e: MouseEvent) => void;
+  private boundBlur: () => void;
+
+  private attachedElement: HTMLElement | null = null;
+
+  constructor() {
+    this.boundKeyDown = (e) => {
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)
+      ) {
+        e.preventDefault();
+      }
+      this.keys.add(e.code);
+    };
+
+    this.boundKeyUp = (e) => {
+      this.keys.delete(e.code);
+    };
+
+    this.boundMouseMove = (e) => {
+      if (!this.attachedElement) return;
+      // Only steer with mouse when right or left button is held, or user moved inside viewport
+      const rect = this.attachedElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+      this.mouseRoll = applyDeadzone(clamp(nx * 1.15, -1, 1), 0.12);
+      this.mousePitch = applyDeadzone(clamp(-ny * 1.15, -1, 1), 0.12);
+      this.mouseActive = true;
+      this.mouseDecayTimer = 1.6;
+    };
+
+    this.boundMouseDown = (e) => {
+      if (e.button === 0) this.mouseLeftDown = true;
+      if (e.button === 2) this.mouseRightDown = true;
+    };
+
+    this.boundMouseUp = (e) => {
+      if (e.button === 0) this.mouseLeftDown = false;
+      if (e.button === 2) this.mouseRightDown = false;
+    };
+
+    this.boundContextMenu = (e) => {
+      e.preventDefault();
+    };
+
+    this.boundBlur = () => {
+      this.keys.clear();
+      this.mouseLeftDown = false;
+      this.mouseRightDown = false;
+      this.mouseActive = false;
+    };
+  }
+
+  attach(element: HTMLElement): void {
+    this.attachedElement = element;
+    window.addEventListener('keydown', this.boundKeyDown);
+    window.addEventListener('keyup', this.boundKeyUp);
+    window.addEventListener('blur', this.boundBlur);
+    element.addEventListener('mousemove', this.boundMouseMove);
+    element.addEventListener('mousedown', this.boundMouseDown);
+    window.addEventListener('mouseup', this.boundMouseUp);
+    element.addEventListener('contextmenu', this.boundContextMenu);
+  }
+
+  detach(): void {
+    window.removeEventListener('keydown', this.boundKeyDown);
+    window.removeEventListener('keyup', this.boundKeyUp);
+    window.removeEventListener('blur', this.boundBlur);
+    if (this.attachedElement) {
+      this.attachedElement.removeEventListener('mousemove', this.boundMouseMove);
+      this.attachedElement.removeEventListener('mousedown', this.boundMouseDown);
+      this.attachedElement.removeEventListener('contextmenu', this.boundContextMenu);
+      this.attachedElement = null;
+    }
+    window.removeEventListener('mouseup', this.boundMouseUp);
+  }
+
+  setTouchState(partial: Partial<TouchInputState>): void {
+    this.touchState = { ...this.touchState, ...partial };
+    this.touchActive =
+      Math.abs(this.touchState.pitch) > 0.01 ||
+      Math.abs(this.touchState.roll) > 0.01 ||
+      Math.abs(this.touchState.throttle) > 0.01 ||
+      this.touchState.fireGun ||
+      this.touchState.fireMissile ||
+      this.touchState.switchTarget;
+  }
+
+  poll(dt: number): ControlFrame {
+    if (this.mouseDecayTimer > 0) {
+      this.mouseDecayTimer -= dt;
+      if (this.mouseDecayTimer <= 0 && !this.mouseLeftDown) {
+        this.mouseActive = false;
+      }
+    }
+
+    // 1. Keyboard
+    let kbPitch = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) kbPitch += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) kbPitch -= 1;
+
+    let kbRoll = 0;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kbRoll += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kbRoll -= 1;
+
+    let kbYaw = 0;
+    if (this.keys.has('KeyE')) kbYaw += 1;
+    if (this.keys.has('KeyQ')) kbYaw -= 1;
+
+    let kbThrottle = 0;
+    if (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) kbThrottle += 1;
+    if (this.keys.has('ControlLeft') || this.keys.has('KeyC')) kbThrottle -= 1;
+
+    const kbGun = this.keys.has('Space');
+    const kbMissile = this.keys.has('KeyF') || this.keys.has('KeyM');
+    const kbSwitch = this.keys.has('Tab') || this.keys.has('KeyT');
+
+    // 2. Gamepad API
+    let gpPitch = 0;
+    let gpRoll = 0;
+    let gpYaw = 0;
+    let gpThrottle = 0;
+    let gpGun = false;
+    let gpMissile = false;
+    let gpSwitch = false;
+    let gpActive = false;
+
+    if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+      const pads = navigator.getGamepads();
+      const pad = pads?.[0] ?? pads?.[1] ?? null;
+      if (pad) {
+        gpRoll = applyDeadzone(pad.axes[0] ?? 0, 0.14);
+        gpPitch = applyDeadzone(-(pad.axes[1] ?? 0), 0.14);
+        gpYaw = applyDeadzone(pad.axes[2] ?? 0, 0.18);
+        const lt = pad.buttons[6]?.value ?? 0;
+        const rt = pad.buttons[7]?.value ?? 0;
+        gpThrottle = clamp(rt - lt, -1, 1);
+        gpGun = Boolean(pad.buttons[0]?.pressed || pad.buttons[5]?.pressed);
+        gpMissile = Boolean(pad.buttons[1]?.pressed || pad.buttons[4]?.pressed);
+        gpSwitch = Boolean(pad.buttons[3]?.pressed);
+        gpActive =
+          Math.abs(gpRoll) > 0 ||
+          Math.abs(gpPitch) > 0 ||
+          Math.abs(gpYaw) > 0 ||
+          Math.abs(gpThrottle) > 0.05 ||
+          gpGun ||
+          gpMissile ||
+          gpSwitch;
+      }
+    }
+
+    // 3. Combine sources cleanly
+    let pitch = kbPitch;
+    let roll = kbRoll;
+    let yaw = kbYaw;
+    let throttle = kbThrottle;
+    let fireGun = kbGun || this.mouseLeftDown;
+    let fireMissile = kbMissile || this.mouseRightDown;
+    let switchTarget = kbSwitch;
+    let source: ControlFrame['source'] = 'keyboard';
+
+    const kbSteering = Math.abs(kbPitch) > 0 || Math.abs(kbRoll) > 0;
+
+    if (gpActive) {
+      pitch = gpPitch || kbPitch;
+      roll = gpRoll || kbRoll;
+      yaw = gpYaw || kbYaw;
+      throttle = Math.abs(gpThrottle) > 0.05 ? gpThrottle : kbThrottle;
+      fireGun = fireGun || gpGun;
+      fireMissile = fireMissile || gpMissile;
+      switchTarget = switchTarget || gpSwitch;
+      source = 'gamepad';
+    } else if (this.touchActive) {
+      pitch = this.touchState.pitch;
+      roll = this.touchState.roll;
+      throttle = this.touchState.throttle;
+      fireGun = this.touchState.fireGun;
+      fireMissile = this.touchState.fireMissile;
+      switchTarget = this.touchState.switchTarget;
+      source = 'touch';
+    } else if (!kbSteering && this.mouseActive && (this.mouseLeftDown || this.mouseRightDown || Math.hypot(this.mouseRoll, this.mousePitch) > 0.18)) {
+      pitch = this.mousePitch * 0.85;
+      roll = this.mouseRoll * 0.85;
+      source = 'mouse';
+    }
+
+    if (this.invertPitch) {
+      pitch = -pitch;
+    }
+
+    return {
+      pitch: clamp(pitch, -1, 1),
+      roll: clamp(roll, -1, 1),
+      yaw: clamp(yaw, -1, 1),
+      throttle: clamp(throttle, -1, 1),
+      fireGun,
+      fireMissile,
+      switchTarget,
+      source,
+    };
+  }
+}

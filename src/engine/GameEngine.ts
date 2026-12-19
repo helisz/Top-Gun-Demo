@@ -1,0 +1,474 @@
+import * as THREE from 'three';
+import { AIRCRAFT_SPECS } from '../core/aircraft';
+import { InputManager, type TouchInputState } from '../core/input/InputManager';
+import { FixedTimestepLoop } from '../core/loop';
+import { GameSimulation } from '../core/simulation';
+import type { ControlMode, FactionId, HudSnapshot } from '../core/types';
+import { AudioEngine } from './audio/AudioEngine';
+import { createProceduralJet, type JetVisual } from './models/proceduralJet';
+import { PostFxPipeline, type QualityTier } from './postfx/PostFxPipeline';
+import { createPacificEnvironment } from './scene/environment';
+import { VfxPool } from './vfx/VfxPool';
+
+export interface ProjectedTargetMarker {
+  id: string;
+  callsign: string;
+  isAce: boolean;
+  isPrimary: boolean;
+  isLocked: boolean;
+  lockProgress: number;
+  distance: number;
+  hpPct: number;
+  x: number; // viewport px
+  y: number; // viewport px
+  inFront: boolean;
+  onScreen: boolean;
+  angleRad: number; // direction from screen center when offscreen
+}
+
+export interface EngineUiPayload {
+  snapshot: HudSnapshot;
+  markers: ProjectedTargetMarker[];
+  leadPip: { x: number; y: number; visible: boolean } | null;
+  fps: number;
+  quality: QualityTier;
+}
+
+export class GameEngine {
+  readonly sim: GameSimulation;
+  readonly input = new InputManager();
+  readonly audio = new AudioEngine();
+
+  private container: HTMLElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private postFx: PostFxPipeline;
+  private vfx: VfxPool;
+  private loop = new FixedTimestepLoop(60, 0.05);
+
+  private jetVisuals = new Map<string, JetVisual>();
+  private bulletMeshes = new Map<number, THREE.Mesh>();
+  private missileMeshes = new Map<number, THREE.Mesh>();
+
+  private bulletGeo = new THREE.BoxGeometry(0.42, 0.42, 7.5);
+  private bulletMatPlayer = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  private bulletMatEnemy = new THREE.MeshBasicMaterial({ color: 0xf87171 });
+
+  private missileGeo = new THREE.CylinderGeometry(0.28, 0.34, 4.4, 8);
+  private missileMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.4, roughness: 0.3 });
+
+  private camPos = new THREE.Vector3(0, 540, 1020);
+  private camLook = new THREE.Vector3(0, 520, 940);
+  private shakeIntensity = 0;
+
+  private rafId = 0;
+  private lastTime = 0;
+  private hudEmitAccum = 0;
+  private trailTimer = 0;
+  private fpsAccum = 0;
+  private fpsFrames = 0;
+  private currentFps = 60;
+  private disposed = false;
+
+  private onUpdate: (payload: EngineUiPayload) => void;
+  private boundResize: () => void;
+
+  constructor(container: HTMLElement, onUpdate: (payload: EngineUiPayload) => void) {
+    this.container = container;
+    this.onUpdate = onUpdate;
+    this.missileGeo.rotateX(Math.PI / 2);
+
+    this.sim = new GameSimulation('cn');
+
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || window.innerHeight;
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setSize(width, height);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(64, width / height, 1.5, 16000);
+
+    createPacificEnvironment(this.scene);
+    this.vfx = new VfxPool(this.scene);
+
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const defaultQuality: QualityTier = isMobile ? 'low' : 'medium';
+    this.postFx = new PostFxPipeline(this.renderer, this.scene, this.camera, defaultQuality);
+
+    this.input.attach(this.renderer.domElement);
+    this.rebuildAircraftVisuals();
+
+    this.boundResize = () => this.handleResize();
+    window.addEventListener('resize', this.boundResize);
+
+    this.lastTime = performance.now();
+    this.tick(this.lastTime);
+  }
+
+  startGame(faction: FactionId, controlMode: ControlMode): void {
+    this.audio.unlock();
+    this.sim.controlMode = controlMode;
+    this.sim.setupMission(faction, 'playing');
+    this.clearProjectiles();
+    this.rebuildAircraftVisuals();
+    this.shakeIntensity = 0;
+
+    const player = this.sim.getPlayer();
+    this.camPos.set(player.position.x, player.position.y + 12, player.position.z + 36);
+    this.camLook.set(player.position.x, player.position.y + 2, player.position.z - 40);
+    this.emitUi();
+  }
+
+  returnToMenu(): void {
+    this.sim.setupMission(this.sim.faction, 'menu');
+    this.clearProjectiles();
+    this.rebuildAircraftVisuals();
+    this.emitUi();
+  }
+
+  togglePause(): void {
+    if (this.sim.phase === 'playing') {
+      this.sim.phase = 'paused';
+    } else if (this.sim.phase === 'paused') {
+      this.sim.phase = 'playing';
+    }
+    this.emitUi();
+  }
+
+  setControlMode(mode: ControlMode): void {
+    this.sim.controlMode = mode;
+    this.emitUi();
+  }
+
+  setQuality(tier: QualityTier): void {
+    this.postFx.setQuality(tier);
+    this.emitUi();
+  }
+
+  setTouchInput(partial: Partial<TouchInputState>): void {
+    this.input.setTouchState(partial);
+  }
+
+  setMuted(muted: boolean): void {
+    this.audio.setMuted(muted);
+  }
+
+  private rebuildAircraftVisuals(): void {
+    for (const v of this.jetVisuals.values()) {
+      this.scene.remove(v.root);
+    }
+    this.jetVisuals.clear();
+
+    for (const a of this.sim.aircrafts) {
+      const spec = AIRCRAFT_SPECS[a.specId];
+      const visual = createProceduralJet(spec, a.isAce);
+      visual.root.position.set(a.position.x, a.position.y, a.position.z);
+      visual.root.quaternion.set(a.orientation.x, a.orientation.y, a.orientation.z, a.orientation.w);
+      this.scene.add(visual.root);
+      this.jetVisuals.set(a.id, visual);
+    }
+  }
+
+  private clearProjectiles(): void {
+    for (const m of this.bulletMeshes.values()) this.scene.remove(m);
+    this.bulletMeshes.clear();
+    for (const m of this.missileMeshes.values()) this.scene.remove(m);
+    this.missileMeshes.clear();
+  }
+
+  private handleResize(): void {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    if (w <= 0 || h <= 0) return;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    this.postFx.resize(w, h);
+  }
+
+  private tick = (now: number): void => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.tick);
+
+    const rawDt = Math.min((now - this.lastTime) / 1000, 0.05);
+    this.lastTime = now;
+
+    this.fpsAccum += rawDt;
+    this.fpsFrames++;
+    if (this.fpsAccum >= 0.5) {
+      this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
+      this.fpsAccum = 0;
+      this.fpsFrames = 0;
+    }
+
+    const control = this.input.poll(rawDt);
+
+    this.loop.advance(rawDt, (dt) => {
+      this.sim.step(control, dt);
+      this.processSimEvents();
+    });
+
+    this.syncVisuals(rawDt);
+    this.updateCamera(rawDt);
+    this.vfx.update(rawDt);
+    this.postFx.render();
+
+    const player = this.sim.getPlayer();
+    const snap = this.sim.getSnapshot(control.source);
+    this.audio.updateFlightAudio(
+      this.sim.phase === 'playing' && player.alive,
+      player.throttleValue,
+      player.afterburner,
+      snap.incomingMissileWarning,
+      rawDt
+    );
+
+    this.hudEmitAccum += rawDt;
+    if (this.hudEmitAccum >= 0.04) {
+      this.hudEmitAccum = 0;
+      this.emitUi(snap);
+    }
+  };
+
+  private processSimEvents(): void {
+    const events = this.sim.consumeEvents();
+    for (const ev of events) {
+      if (ev.type === 'gun_fire' && ev.ownerId === 'player') {
+        this.audio.playGunShot();
+      } else if (ev.type === 'missile_launch') {
+        if (ev.ownerId === 'player') {
+          this.audio.playMissileLaunch();
+          this.shakeIntensity = Math.max(this.shakeIntensity, 1.3);
+        }
+        this.vfx.spawnSmoke(ev.position, 3.2, 0.7, 0xffffff);
+      } else if (ev.type === 'lock_acquired') {
+        this.audio.playLockAcquired();
+      } else if (ev.type === 'hit') {
+        this.vfx.spawnHitSpark(ev.position, ev.isMissile);
+        if (ev.targetId === 'player' || ev.isMissile) {
+          this.audio.playHit(ev.isMissile);
+        }
+        if (ev.targetId === 'player') {
+          this.shakeIntensity = Math.max(this.shakeIntensity, ev.isMissile ? 4.2 : 1.4);
+        }
+      } else if (ev.type === 'explosion') {
+        this.vfx.spawnExplosion(ev.position);
+        this.audio.playExplosion();
+        this.shakeIntensity = Math.max(this.shakeIntensity, ev.isPlayer ? 6 : 2.8);
+      }
+    }
+  }
+
+  private syncVisuals(dt: number): void {
+    this.trailTimer += dt;
+    const emitTrail = this.trailTimer >= 0.06;
+    if (emitTrail) this.trailTimer = 0;
+
+    // Aircraft
+    for (const a of this.sim.aircrafts) {
+      const v = this.jetVisuals.get(a.id);
+      if (!v) continue;
+      v.root.visible = a.alive;
+      if (!a.alive) continue;
+
+      v.root.position.set(a.position.x, a.position.y, a.position.z);
+      v.root.quaternion.set(a.orientation.x, a.orientation.y, a.orientation.z, a.orientation.w);
+
+      const flicker = 0.85 + Math.random() * 0.35;
+      const burnerScale = (a.afterburner ? 1.55 : 0.65 + a.throttleValue * 0.45) * flicker;
+      v.burnerLeft.scale.set(1, 1, burnerScale);
+      v.burnerRight.scale.set(1, 1, burnerScale);
+    }
+
+    // Bullets
+    const activeBullets = new Set<number>();
+    for (const b of this.sim.bullets) {
+      activeBullets.add(b.id);
+      let mesh = this.bulletMeshes.get(b.id);
+      if (!mesh) {
+        mesh = new THREE.Mesh(
+          this.bulletGeo,
+          b.ownerId === 'player' ? this.bulletMatPlayer : this.bulletMatEnemy
+        );
+        this.scene.add(mesh);
+        this.bulletMeshes.set(b.id, mesh);
+      }
+      mesh.position.set(b.position.x, b.position.y, b.position.z);
+      mesh.lookAt(b.position.x + b.velocity.x, b.position.y + b.velocity.y, b.position.z + b.velocity.z);
+    }
+    for (const [id, mesh] of this.bulletMeshes.entries()) {
+      if (!activeBullets.has(id)) {
+        this.scene.remove(mesh);
+        this.bulletMeshes.delete(id);
+      }
+    }
+
+    // Missiles
+    const activeMissiles = new Set<number>();
+    for (const m of this.sim.missiles) {
+      activeMissiles.add(m.id);
+      let mesh = this.missileMeshes.get(m.id);
+      if (!mesh) {
+        mesh = new THREE.Mesh(this.missileGeo, this.missileMat);
+        this.scene.add(mesh);
+        this.missileMeshes.set(m.id, mesh);
+      }
+      mesh.position.set(m.position.x, m.position.y, m.position.z);
+      mesh.quaternion.set(m.orientation.x, m.orientation.y, m.orientation.z, m.orientation.w);
+      if (emitTrail) {
+        this.vfx.spawnSmoke(m.position, 2.2, 0.78, 0xe2e8f0);
+      }
+    }
+    for (const [id, mesh] of this.missileMeshes.entries()) {
+      if (!activeMissiles.has(id)) {
+        this.scene.remove(mesh);
+        this.missileMeshes.delete(id);
+      }
+    }
+  }
+
+  private updateCamera(dt: number): void {
+    const player = this.sim.getPlayer();
+    const pPos = new THREE.Vector3(player.position.x, player.position.y, player.position.z);
+    const pQuat = new THREE.Quaternion(
+      player.orientation.x,
+      player.orientation.y,
+      player.orientation.z,
+      player.orientation.w
+    );
+
+    let desiredPos: THREE.Vector3;
+    let desiredLook: THREE.Vector3;
+    let desiredUp = new THREE.Vector3(0, 1, 0);
+
+    if (this.sim.phase === 'menu') {
+      const orbitOffset = new THREE.Vector3(24, 9, 28).applyQuaternion(pQuat);
+      desiredPos = pPos.clone().add(orbitOffset);
+      desiredLook = pPos.clone();
+    } else {
+      const chaseOffset = new THREE.Vector3(0, 6.2, player.afterburner ? 31 : 26).applyQuaternion(pQuat);
+      desiredPos = pPos.clone().add(chaseOffset);
+      const lookOffset = new THREE.Vector3(0, 1.8, -55).applyQuaternion(pQuat);
+      desiredLook = pPos.clone().add(lookOffset);
+      desiredUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pQuat).lerp(new THREE.Vector3(0, 1, 0), 0.35).normalize();
+    }
+
+    const posAlpha = 1 - Math.exp(-8.5 * dt);
+    const lookAlpha = 1 - Math.exp(-12 * dt);
+    this.camPos.lerp(desiredPos, posAlpha);
+    this.camLook.lerp(desiredLook, lookAlpha);
+
+    // Subtle shake decay
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.shakeIntensity > 0.01) {
+      shakeX = (Math.random() - 0.5) * this.shakeIntensity;
+      shakeY = (Math.random() - 0.5) * this.shakeIntensity;
+      this.shakeIntensity *= Math.exp(-6.5 * dt);
+    }
+
+    this.camera.position.set(this.camPos.x + shakeX, Math.max(8, this.camPos.y + shakeY), this.camPos.z);
+    this.camera.up.lerp(desiredUp, 1 - Math.exp(-6 * dt));
+    this.camera.lookAt(this.camLook);
+
+    const targetFov = player.afterburner ? 73 : 63;
+    if (Math.abs(this.camera.fov - targetFov) > 0.1) {
+      this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-5 * dt));
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  private emitUi(existingSnap?: HudSnapshot): void {
+    const snap = existingSnap ?? this.sim.getSnapshot('keyboard');
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    const halfW = w * 0.5;
+    const halfH = h * 0.5;
+
+    const markers: ProjectedTargetMarker[] = snap.targets.map((t) => {
+      const world = new THREE.Vector3(t.position.x, t.position.y, t.position.z);
+      const projected = world.clone().project(this.camera);
+      const inFront = projected.z >= -1 && projected.z <= 1;
+      let sx = (projected.x * halfW) + halfW;
+      let sy = (-projected.y * halfH) + halfH;
+      if (!inFront) {
+        sx = w - sx;
+        sy = h - sy;
+      }
+      const onScreen = inFront && sx >= 24 && sx <= w - 24 && sy >= 24 && sy <= h - 24;
+      const angleRad = Math.atan2(sy - halfH, sx - halfW);
+
+      return {
+        id: t.id,
+        callsign: t.callsign,
+        isAce: t.isAce,
+        isPrimary: t.isPrimary,
+        isLocked: t.isLocked,
+        lockProgress: t.lockProgress,
+        distance: t.distance,
+        hpPct: t.maxHp > 0 ? t.hp / t.maxHp : 0,
+        x: sx,
+        y: sy,
+        inFront,
+        onScreen,
+        angleRad,
+      };
+    });
+
+    // Gun lead indicator for primary target
+    let leadPip: EngineUiPayload['leadPip'] = null;
+    const primary = snap.targets.find((t) => t.isPrimary);
+    if (primary && primary.distance < 1300) {
+      const tFlight = primary.distance / 980;
+      const lead = new THREE.Vector3(
+        primary.position.x + primary.velocity.x * tFlight,
+        primary.position.y + primary.velocity.y * tFlight,
+        primary.position.z + primary.velocity.z * tFlight
+      );
+      lead.project(this.camera);
+      if (lead.z >= -1 && lead.z <= 1) {
+        leadPip = {
+          x: lead.x * halfW + halfW,
+          y: -lead.y * halfH + halfH,
+          visible: true,
+        };
+      }
+    }
+
+    this.onUpdate({
+      snapshot: snap,
+      markers,
+      leadPip,
+      fps: this.currentFps,
+      quality: this.postFx.getQuality(),
+    });
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.boundResize);
+    this.input.detach();
+    this.audio.dispose();
+    this.vfx.dispose();
+    this.postFx.dispose();
+    this.bulletGeo.dispose();
+    this.bulletMatPlayer.dispose();
+    this.bulletMatEnemy.dispose();
+    this.missileGeo.dispose();
+    this.missileMat.dispose();
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentNode === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}

@@ -1,0 +1,237 @@
+import React from 'react';
+import type { EngineUiPayload } from '../../engine/GameEngine';
+import { forwardFromQuat, rightFromQuat } from '../../core/math';
+
+interface FlightHudProps {
+  ui: EngineUiPayload;
+  onTogglePause: () => void;
+  onToggleMute: () => void;
+  muted: boolean;
+  onCycleQuality: () => void;
+  onToggleTouch: () => void;
+  showTouch: boolean;
+}
+
+function formatTime(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export const FlightHud: React.FC<FlightHudProps> = ({
+  ui,
+  onTogglePause,
+  onToggleMute,
+  muted,
+  onCycleQuality,
+  onToggleTouch,
+  showTouch,
+}) => {
+  const { snapshot, markers, leadPip, fps, quality } = ui;
+  const { player } = snapshot;
+
+  const fwd = forwardFromQuat(player.orientation);
+  const right = rightFromQuat(player.orientation);
+
+  return (
+    <div className="hud-root">
+      {/* Projected Target Boxes & Offscreen Arrows */}
+      <div className="hud-markers">
+        {markers.map((m) => {
+          if (m.onScreen) {
+            const boxClass = m.isLocked
+              ? 'target-box locked'
+              : m.isPrimary
+                ? 'target-box primary'
+                : 'target-box';
+            return (
+              <div
+                key={m.id}
+                className={boxClass}
+                style={{ left: `${m.x}px`, top: `${m.y}px` }}
+              >
+                <div className="target-rect" />
+                <div className="target-label">
+                  <span>{m.isAce ? '★ ' : ''}{m.callsign}</span>
+                  <span>{m.distance}m</span>
+                </div>
+                {m.lockProgress > 0 && !m.isLocked && (
+                  <div className="target-lock-bar">
+                    <div style={{ width: `${Math.round(m.lockProgress * 100)}%` }} />
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          const radius = Math.min(window.innerWidth, window.innerHeight) * 0.38;
+          const ax = window.innerWidth * 0.5 + Math.cos(m.angleRad) * radius;
+          const ay = window.innerHeight * 0.5 + Math.sin(m.angleRad) * radius;
+          return (
+            <div
+              key={m.id}
+              className={`target-arrow ${m.isPrimary ? 'primary' : ''}`}
+              style={{
+                left: `${ax}px`,
+                top: `${ay}px`,
+                transform: `translate(-50%, -50%) rotate(${m.angleRad}rad)`,
+              }}
+            />
+          );
+        })}
+
+        {leadPip?.visible && (
+          <div
+            className="lead-pip"
+            style={{ left: `${leadPip.x}px`, top: `${leadPip.y}px` }}
+          />
+        )}
+      </div>
+
+      {/* Center Reticle + Speed / Altitude Tapes */}
+      <div className="hud-center">
+        <div className="hud-tape left">
+          <div className="tape-label">SPD KTS</div>
+          <div className="tape-value">{player.speedKts}</div>
+          <div className="tape-sub">{player.afterburner ? 'AB ON' : 'MIL'}</div>
+        </div>
+
+        <div className={`hud-reticle ${snapshot.lockedTargetId ? 'locked' : ''}`}>
+          <div className="reticle-ring" />
+          <div className="reticle-cross-h" />
+          <div className="reticle-cross-v" />
+          {snapshot.lockProgress > 0 && (
+            <div className="reticle-lock-text">
+              {snapshot.lockedTargetId ? 'LOCK // SHOOT' : `LOCK ${Math.round(snapshot.lockProgress * 100)}%`}
+            </div>
+          )}
+        </div>
+
+        <div className="hud-tape right">
+          <div className="tape-label">ALT M</div>
+          <div className="tape-value">{player.altitudeM}</div>
+          <div className="tape-sub">{player.gForce.toFixed(1)}G</div>
+        </div>
+      </div>
+
+      {/* Heading Bar */}
+      <div className="hud-heading">
+        <span>HDG {String(player.headingDeg).padStart(3, '0')}°</span>
+        <span className="sep">|</span>
+        <span>{player.callsign}</span>
+        <span className="sep">|</span>
+        <span>TGT {snapshot.kills}/{snapshot.totalEnemies}</span>
+      </div>
+
+      {/* Top Left Mission Telemetry */}
+      <div className="hud-top-left">
+        <div className="stat-row">
+          <span>SCORE</span>
+          <strong>{snapshot.score}</strong>
+        </div>
+        <div className="stat-row">
+          <span>TIME</span>
+          <strong>{formatTime(snapshot.timeElapsed)}</strong>
+        </div>
+        <div className="stat-row dim">
+          <span>{snapshot.controlMode === 'novice' ? 'NOVICE' : 'EXPERT 6DOF'}</span>
+          <span>{snapshot.inputSource.toUpperCase()}</span>
+          <span>{fps} FPS</span>
+        </div>
+      </div>
+
+      {/* Top Right Quick Controls */}
+      <div className="hud-top-right">
+        <button className="hud-chip" onClick={onCycleQuality}>
+          GFX: {quality === 'high' ? 'HIGH (N8AO)' : quality === 'medium' ? 'MED' : 'LOW'}
+        </button>
+        <button className="hud-chip" onClick={onToggleTouch}>
+          {showTouch ? 'TOUCH: ON' : 'TOUCH: OFF'}
+        </button>
+        <button className="hud-chip" onClick={onToggleMute}>
+          {muted ? 'MUTED' : 'AUDIO'}
+        </button>
+        <button className="hud-chip" onClick={onTogglePause}>
+          PAUSE
+        </button>
+      </div>
+
+      {/* Center Alerts */}
+      <div className="hud-alerts">
+        {snapshot.incomingMissileWarning && (
+          <div className="alert-badge danger">
+            MISSILE ALERT · {snapshot.incomingMissileDistance}m
+          </div>
+        )}
+        {snapshot.lowAltitudeWarning && (
+          <div className="alert-badge warn">PULL UP // LOW ALTITUDE</div>
+        )}
+        {snapshot.outOfBoundsWarning && (
+          <div className="alert-badge warn">RETURN TO COMBAT AREA</div>
+        )}
+        {snapshot.stallWarning && (
+          <div className="alert-badge warn">STALL WARNING</div>
+        )}
+      </div>
+
+      {/* Bottom Left Tactical Radar */}
+      <div className="hud-radar">
+        <div className="radar-ring r1" />
+        <div className="radar-ring r2" />
+        <div className="radar-line-h" />
+        <div className="radar-line-v" />
+        <div className="radar-self" />
+        {snapshot.targets.map((t) => {
+          const dx = t.position.x - player.position.x;
+          const dz = t.position.z - player.position.z;
+          const relRight = dx * right.x + dz * right.z;
+          const relFwd = dx * fwd.x + dz * fwd.z;
+          const range = 2600;
+          const px = Math.max(-44, Math.min(44, (relRight / range) * 44));
+          const py = Math.max(-44, Math.min(44, (-relFwd / range) * 44));
+          return (
+            <div
+              key={t.id}
+              className={`radar-blip ${t.isPrimary ? 'primary' : ''} ${t.isAce ? 'ace' : ''}`}
+              style={{
+                left: `calc(50% + ${px}px)`,
+                top: `calc(50% + ${py}px)`,
+              }}
+            />
+          );
+        })}
+      </div>
+
+      {/* Bottom Center Radio Message */}
+      {snapshot.radioMessage && (
+        <div className="hud-radio">
+          <div className="radio-speaker">{snapshot.radioMessage.speaker}</div>
+          <div className="radio-text">{snapshot.radioMessage.text}</div>
+        </div>
+      )}
+
+      {/* Bottom Right Weapons & Hull */}
+      <div className="hud-bottom-right">
+        <div className="weapon-row">
+          <span className="label">MSL</span>
+          <span className={`value ${player.missileReady ? 'ready' : ''}`}>
+            {player.missiles}/{player.maxMissiles}
+          </span>
+        </div>
+        <div className="bar">
+          <div className="bar-fill msl" style={{ width: `${Math.round(player.missileReloadPct * 100)}%` }} />
+        </div>
+        <div className="weapon-row" style={{ marginTop: 8 }}>
+          <span className="label">HULL</span>
+          <span className="value">{player.hp}%</span>
+        </div>
+        <div className="bar">
+          <div
+            className={`bar-fill ${player.hp < 35 ? 'danger' : 'hull'}`}
+            style={{ width: `${Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100))}%` }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
